@@ -100,12 +100,12 @@ clean:
 gen_sample_user_configs:
     @uv run devel/generate_sample_user_configs.py
 
-[doc('Run the server.')]
+[doc('Run the server. Use `just restart` to reload changed Dex config.')]
 [group('deploy')]
 serve: gen_sample_user_configs
     @docker compose up --build --detach testflinger
 
-[doc('Tear down and restart the local deployment.')]
+[doc('Tear down and restart the local deployment, reloading Dex config.')]
 [group('deploy')]
 restart: teardown serve
 

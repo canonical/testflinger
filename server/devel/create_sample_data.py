@@ -57,7 +57,7 @@ def get_args() -> Namespace:
     )
 
     parser.add_argument(
-        "-j", "--jobs", type=int, default=10, help="Number of jobs to create"
+        "-j", "--jobs", type=int, default=11, help="Number of jobs to create"
     )
 
     parser.add_argument(
@@ -363,8 +363,12 @@ def main():
         client_key=agent_creds["secret_key"],
     )
 
-    queues = QueueDataGenerator(num_queues=args.queues)
-    admin_client.post_queue_data(queues)
+    queues = tuple(QueueDataGenerator(num_queues=args.queues))
+    advertised_queues = random.sample(
+        queues,
+        min(max(args.advertised_queues, 0), len(queues)),
+    )
+    admin_client.post_queue_data(advertised_queues)
     logging.info("Created %s queues", args.queues)
 
     valid_queue_names = extract_queue_names(queues=queues)
@@ -407,7 +411,7 @@ def main():
     ]
 
     jobs = JobDataGenerator(
-        num_jobs=max(args.jobs, len(SAMPLE_JOB_STATES)),
+        num_jobs=args.jobs,
         queue_list=served_queues,
     )
     # Collect (job_id, queue) so we can match agents by their queues

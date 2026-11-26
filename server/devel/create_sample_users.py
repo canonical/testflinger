@@ -50,9 +50,6 @@ def main():
     mongo_db = os.environ.get("MONGODB_DATABASE", "testflinger_db")
     db = MongoClient(host=mongo_uri)[mongo_db]
 
-    deleted = db.client_permissions.delete_many({}).deleted_count
-    print(f"Cleared {deleted} client-permissions records.")
-
     # Credential and Dex records are separate rows. They may share an email
     # but have different client_id/sub identities.
     for client_id, client in SAMPLE_CLIENTS.items():
@@ -74,8 +71,12 @@ def main():
             credential_doc["client_secret_hash"] = _make_secret_hash(
                 secret_key
             )
-            db.client_permissions.insert_one(credential_doc)
-            print(f"Created credential client '{credential_id}'.")
+            db.client_permissions.update_one(
+                {"client_id": credential_id},
+                {"$set": credential_doc},
+                upsert=True,
+            )
+            print(f"Upserted credential client '{credential_id}'.")
         if not client.get("dex_account"):
             continue
 
