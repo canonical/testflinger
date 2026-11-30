@@ -17,11 +17,12 @@ From this directory:
 docker build --build-arg BASE_IMAGE=ubuntu:22.04 -t testflinger-testenv .
 ```
 
-The certification-lab-ci-tools version is pinned by the full commit
-hash in the `COMMIT_HASH` build argument. To try a different commit locally:
+The certification-lab-ci-tools version is pinned by the `TOOLS_REF` build
+argument (a branch or tag, installed via the repo's `install_tools.sh`).
+To try a different branch or tag locally:
 
 ```shell
-docker build --build-arg COMMIT_HASH=<full 40-character hash> .
+docker build --build-arg TOOLS_REF=<branch or tag> .
 ```
 
 ## Usage
@@ -38,14 +39,13 @@ docker run --rm -it ghcr.io/canonical/testflinger/testflinger-testenv:jammy
 ```
 
 The tools live in `/home/ubuntu/tools`, which is also the default `tools`
-path relative to the home directory. To override them with another branch,
-download `install_tools.sh` to the home directory and run it from there (add
-`--skip-device` if the scriptlets should not be copied to the device).
+path relative to the home directory. To override them with another branch
+or tag, run the bundled installer from the home directory (add
+`--skip-device` if the scriptlets should not be copied to the device):
 
 ```shell
 cd /home/ubuntu
-curl -Ls -o install_tools.sh https://raw.githubusercontent.com/canonical/certification-lab-ci-tools/main/install_tools.sh
-source install_tools.sh tools --branch <branch> --skip-device
+source install_tools.sh tools --branch <branch or tag> --skip-device
 ```
 
 Using a different path leaves the bundled scriptlets earlier in `PATH`.

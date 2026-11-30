@@ -3,8 +3,9 @@ ARG BASE_IMAGE=ubuntu:22.04
 # Bring in the official Rust image as a reference stage.
 FROM rust:1.99-slim AS rust-source
 
-# Build stage: compile wheels from requirements file for packages that need a Rust toolchain
-# Rust is copied in from rust-source and only used here, so the final image doesn't ship Rust.
+# Build stage: compile wheels for packages without prebuilt wheels on all
+# supported architectures. Rust is copied in from rust-source and only used
+# here, so the final image doesn't ship any toolchain.
 FROM ${BASE_IMAGE} AS wheel-builder
 ENV container=docker
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
@@ -22,9 +23,10 @@ RUN /tmp/wheel-venv/bin/pip wheel --wheel-dir /wheels -r /tmp/requirements-wheel
 FROM ${BASE_IMAGE}
 ENV container=docker
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
-    expect build-essential curl jq gettext git openssh-client pipx python3-dev \
-    python3-pip python3-psutil python3-requests python3-setuptools python3-venv \
-    software-properties-common sudo sshpass virtualenv wget lsb-release
+    --no-install-recommends \
+    ca-certificates curl git jq lsb-release openssh-client pipx python3-pip \
+    python3-requests python3-venv sudo sshpass wget \
+    && rm -rf /var/lib/apt/lists/*
 # System-wide uv: usable by `ubuntu` and via `sudo uv`
 RUN PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install uv
 
@@ -35,7 +37,7 @@ RUN echo "ubuntu ALL=(root) NOPASSWD:ALL" > /etc/sudoers.d/ubuntu && \
 #Avoid sudo rlimit error
 RUN echo "Set disable_coredump false" >> /etc/sudo.conf
 
-# Prebuilt wheels so pip/uv don't need a Rust toolchain in this image.
+# Prebuilt wheels so pip/uv don't need a build toolchain in this image.
 # Only use the system Python so the wheel tags always match.
 ENV PIP_FIND_LINKS=/wheels \
     UV_FIND_LINKS=/wheels \
@@ -47,25 +49,23 @@ COPY --from=wheel-builder /wheels /wheels
 USER ubuntu
 WORKDIR /home/ubuntu
 
-# Fetch certification-lab-ci-tools pinned to a full commit hash
-ARG COMMIT_HASH="09ec8009c6554a2b24505b1a1c16bc94a7231d48"
+# Install certification-lab-ci-tools via its installer using --skip-device.
+# The installer stays in the home directory so it can be re-run later
+ARG TOOLS_REF="main"
+ARG TOOLS_URL="https://raw.githubusercontent.com/canonical/certification-lab-ci-tools"
 ENV TOOLS_PATH="/home/ubuntu/tools"
-RUN git init -q ${TOOLS_PATH} && \
-    git -C ${TOOLS_PATH} fetch -q --depth 1 \
-        https://github.com/canonical/certification-lab-ci-tools.git ${COMMIT_HASH} && \
-    git -C ${TOOLS_PATH} checkout -q --detach FETCH_HEAD && \
-    test "$(git -C ${TOOLS_PATH} rev-parse HEAD)" = "${COMMIT_HASH}" && \
-    rm -rf ${TOOLS_PATH}/.git
-LABEL com.canonical.testflinger.tools-commit="${COMMIT_HASH}"
-
-# Install cert-tools packages via uv
-RUN uv tool install ${TOOLS_PATH}/cert-tools/launcher && \
-    uv tool install ${TOOLS_PATH}/cert-tools/snapstore && \
-    uv tool install ${TOOLS_PATH}/cert-tools/toolbox \
-        --with ${TOOLS_PATH}/cert-tools/snapstore
+ADD --chown=ubuntu:ubuntu --chmod=0755 \
+    ${TOOLS_URL}/${TOOLS_REF}/install_tools.sh /home/ubuntu/install_tools.sh
+RUN bash install_tools.sh ${TOOLS_PATH} --branch ${TOOLS_REF} \
+        --skip-device && \
+    uv cache clean && \
+    sudo rm -rf /var/lib/apt/lists/*
+LABEL com.canonical.testflinger.tools-ref="${TOOLS_REF}"
 
 # Append scriptlets and ~/.local/bin to PATH
 ENV PATH="${PATH}:${TOOLS_PATH}/scriptlets:${TOOLS_PATH}/scriptlets/sru-helpers:/home/ubuntu/.local/bin"
+# Used by the `prepare-dut` toolbox CLI to locate the bundled scriptlets
+ENV SCRIPTLETS_PATH="${TOOLS_PATH}/scriptlets"
 # Used by the `_run` scriptlet to locate scriptlets on the device
 ENV TOOLS_PATH_DEVICE=".scriptlets"
 
