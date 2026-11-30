@@ -348,22 +348,30 @@ def create_ticket_if_agent_self_maintenance(
     )
 
 
+DEFAULT_MAX_PROVISION_FAILURES = 10
+
+
 def get_max_provision_failures() -> int | None:
     """Return the configured consecutive provision failure limit.
 
     The limit is read from the ``MAX_PROVISION_FAILURES`` environment
-    variable. An unset, empty, invalid or non-positive value disables it.
+    variable, defaulting to the charm's default when unset, empty or
+    invalid. A non-positive value disables it.
 
     :return: The limit, or ``None`` if the limit is disabled.
     """
     value = os.environ.get("MAX_PROVISION_FAILURES", "").strip()
     if not value:
-        return None
+        return DEFAULT_MAX_PROVISION_FAILURES
     try:
         limit = int(value)
     except ValueError:
-        logger.warning("Invalid MAX_PROVISION_FAILURES value: %r", value)
-        return None
+        logger.warning(
+            "Invalid MAX_PROVISION_FAILURES value: %r, using %d",
+            value,
+            DEFAULT_MAX_PROVISION_FAILURES,
+        )
+        return DEFAULT_MAX_PROVISION_FAILURES
     return limit if limit > 0 else None
 
 

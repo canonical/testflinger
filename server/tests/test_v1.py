@@ -1278,11 +1278,30 @@ def test_provision_pass_resets_failure_limit(
     assert "commanded_mode" not in mongo.agents.find_one({"name": "agent1"})
 
 
-def test_provision_failure_limit_disabled_when_unset(
+def test_provision_failure_limit_defaults_when_unset(
     mongo_app, agent_auth_header, ticket_mock, monkeypatch
 ):
-    """Without a configured limit, failures never command maintenance."""
+    """Without a configured limit, the default limit applies."""
     monkeypatch.delenv("MAX_PROVISION_FAILURES")
+    app, mongo = mongo_app
+    mongo.agents.insert_one(
+        {"name": "agent1", "state": "waiting", "jira_space": "TESTOPS"}
+    )
+
+    _post_provision_results(app, agent_auth_header, *[1] * 9)
+    ticket_mock.assert_not_called()
+
+    _post_provision_results(app, agent_auth_header, 1)
+    ticket_mock.assert_called_once()
+    commanded = mongo.agents.find_one({"name": "agent1"})["commanded_mode"]
+    assert commanded["value"] == "maintenance"
+
+
+def test_provision_failure_limit_disabled_when_zero(
+    mongo_app, agent_auth_header, ticket_mock, monkeypatch
+):
+    """A limit of 0 disables it, so failures never command maintenance."""
+    monkeypatch.setenv("MAX_PROVISION_FAILURES", "0")
     app, mongo = mongo_app
     mongo.agents.insert_one(
         {"name": "agent1", "state": "waiting", "jira_space": "TESTOPS"}

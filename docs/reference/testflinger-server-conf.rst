@@ -26,7 +26,7 @@ The configuration values of Testflinger servers are read from environment variab
    * - ``JWT_SIGNING_KEY``
      - Secret key used for signing tokens with permissions for authenticated clients
    * - ``MAX_PROVISION_FAILURES``
-     - Consecutive provision failures after which an agent is commanded into maintenance. Unset, empty or ``0`` disables the limit
+     - Consecutive provision failures after which an agent is commanded into maintenance (Default: 10). ``0`` disables the limit
 
 
 Example configuration
