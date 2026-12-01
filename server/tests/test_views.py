@@ -308,6 +308,8 @@ def test_jobs_view_links_assigned_agent(mongo_app):
     html = response.get_data(as_text=True)
     assert ">Agent</button>" in html
     assert 'href="/agents/agent-1"' in html
+    assert 'class="job-state-column"' in html
+    assert ">running</span>" in html
 
 
 def test_job_results_mongo_logs(testapp):
