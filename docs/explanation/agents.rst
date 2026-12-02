@@ -78,7 +78,8 @@ the listed failures. An administrator brings the agent back by setting it to
 ``online`` with **Change Agent Mode** on the same page.
 
 The same report can be made from the command line with
-``testflinger-cli mark-broken <agent> --description "..."``, or through the
+``testflinger-cli mark-broken <agent> --description "..."`` (see
+:doc:`../how-to/mark-agent-broken`), or through the
 ``POST /v2/agents/<agent_name>/broken`` API endpoint, by any user logged in to
 the CLI with an administrator, manager or contributor role.
 
