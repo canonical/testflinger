@@ -18,7 +18,8 @@
 import logging
 import threading
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from enum import Enum
 
 from flask import current_app, has_request_context, request
 from testflinger_common.enums import AgentMode, LogType, TestPhase
@@ -34,6 +35,11 @@ DEFAULT_ISSUE_TYPE = "Task"
 SERVER_CLIENT_ID = "testflinger-server"
 JOB_DEFINITION_FILENAME = "job_definition.yaml"
 PROVISION_OUTPUT_FILENAME = "provision-output.log"
+
+# Provision failures shown and reported when an agent is marked as broken
+BROKEN_FAILURES_DAYS = 7
+BROKEN_FAILURES_LIMIT = 10
+BROKEN_DESCRIPTION_MAX = 2000
 
 
 @dataclass(frozen=True)
@@ -455,3 +461,114 @@ def create_agent_ticket(
                 "Failed to attach files to Jira ticket %s", issue_key
             )
     return issue_key
+
+
+class BrokenJiraOutcome(str, Enum):
+    """What happened in Jira when an agent was marked as broken."""
+
+    CREATED = "created"
+    EXISTING = "existing"
+    NO_SPACE = "no_space"
+    NOT_CONFIGURED = "not_configured"
+
+
+class MarkBrokenError(Exception):
+    """An agent cannot be marked as broken."""
+
+
+class InvalidDescriptionError(MarkBrokenError):
+    """The description of the problem is missing or too long."""
+
+
+class AlreadyInMaintenanceError(MarkBrokenError):
+    """The agent is already in, or commanded into, maintenance."""
+
+
+def in_maintenance(agent: dict) -> bool:
+    """Return True if the agent is, or is commanded into, maintenance."""
+    return AgentMode.MAINTENANCE.value in (
+        (agent.get("mode") or {}).get("value"),
+        (agent.get("commanded_mode") or {}).get("value"),
+    )
+
+
+def recent_provision_failures(
+    agent_name: str,
+) -> tuple[list[dict], int, bool]:
+    """Return the agent's latest failed provisions, newest first.
+
+    Also return how many provisions failed in the whole time window, and
+    whether that count may be too low: if every retained provision log
+    entry is within the window, older ones in it may have been dropped.
+    """
+    now = datetime.now(tz=timezone.utc)
+    log = database.get_provision_log(
+        agent_name,
+        start_datetime=now - timedelta(days=BROKEN_FAILURES_DAYS),
+        stop_datetime=now,
+    )
+    failures = [entry for entry in log if entry.get("exit_code") != 0]
+    truncated = len(log) >= database.PROVISION_LOG_LIMIT
+    return failures[::-1][:BROKEN_FAILURES_LIMIT], len(failures), truncated
+
+
+def mark_agent_broken(
+    agent_name: str, agent: dict, description: str, reporter: str | None
+) -> tuple[BrokenJiraOutcome, str | None]:
+    """Command an agent into maintenance on a user's report it is broken.
+
+    A Jira ticket is opened with the description and the agent's recent
+    provision failures, unless one is already open or Jira can't be used.
+
+    :param agent_name: Agent reported as broken.
+    :param agent: The agent record.
+    :param description: The user's description of the problem.
+    :param reporter: Who reported the agent as broken.
+    :return: What happened in Jira, and the key of the agent's existing
+        ticket, if any.
+    :raises InvalidDescriptionError: If the description is empty or too
+        long.
+    :raises AlreadyInMaintenanceError: If the agent is already in, or
+        commanded into, maintenance.
+    """
+    description = description.strip()
+    if not description:
+        raise InvalidDescriptionError(
+            "A description is required to mark the agent as broken."
+        )
+    if len(description) > BROKEN_DESCRIPTION_MAX:
+        raise InvalidDescriptionError(
+            "The description must be at most "
+            f"{BROKEN_DESCRIPTION_MAX} characters."
+        )
+    if in_maintenance(agent):
+        raise AlreadyInMaintenanceError(
+            f"{agent_name} is already in maintenance."
+        )
+
+    failures, failures_total, failures_truncated = recent_provision_failures(
+        agent_name
+    )
+    report = MaintenanceReport(
+        client_id=reporter,
+        time=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        comment=f"Marked as broken by {reporter}: {description}",
+        provision_failures=failures,
+        provision_failures_total=failures_total,
+        provision_failures_days=BROKEN_FAILURES_DAYS,
+        provision_failures_truncated=failures_truncated,
+    )
+    if open_maintenance_ticket(
+        agent_name,
+        f"Agent {agent_name} was marked as broken",
+        report,
+        agent=agent,
+        changed_by=reporter,
+    ):
+        return BrokenJiraOutcome.CREATED, None
+    if not agent.get("jira_space"):
+        return BrokenJiraOutcome.NO_SPACE, None
+    if not is_configured():
+        return BrokenJiraOutcome.NOT_CONFIGURED, None
+    ticket_key = (agent.get("jira_ticket") or {}).get("key")
+    return BrokenJiraOutcome.EXISTING, ticket_key

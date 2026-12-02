@@ -29,10 +29,12 @@ from testflinger_common.enums import LogType, TestPhase
 
 from testflinger.database import PROVISION_LOG_LIMIT, get_agents
 from testflinger.jira import tickets
-from testflinger.job_yaml import build_job_yaml
-from testflinger.views import (
+from testflinger.jira.tickets import (
     BROKEN_DESCRIPTION_MAX,
     BROKEN_FAILURES_LIMIT,
+)
+from testflinger.job_yaml import build_job_yaml
+from testflinger.views import (
     _parse_utc_date,
     _state_duration,
     agent_detail,

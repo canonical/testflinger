@@ -40,18 +40,18 @@ from pygments.lexers import BashLexer, YamlLexer
 from testflinger_common.enums import AgentMode, ServerRoles
 
 from testflinger import database
-from testflinger.jira import open_maintenance_ticket, tickets
+from testflinger.jira import tickets
 from testflinger.jira.client import issue_url
-from testflinger.jira.tickets import MaintenanceReport
+from testflinger.jira.tickets import (
+    BROKEN_DESCRIPTION_MAX,
+    BROKEN_FAILURES_DAYS,
+    BrokenJiraOutcome,
+    MarkBrokenError,
+)
 from testflinger.job_yaml import build_job_yaml, dump_yaml
 from testflinger.logs import MongoLogHandler
 
 views = APIBlueprint("testflinger", __name__, enable_openapi=False)
-
-# Provision failures shown and reported when an agent is marked as broken
-BROKEN_FAILURES_DAYS = 7
-BROKEN_FAILURES_LIMIT = 10
-BROKEN_DESCRIPTION_MAX = 2000
 
 
 def _get_csrf_token() -> str:
@@ -202,14 +202,6 @@ def _csrf_valid() -> bool:
     )
 
 
-def _in_maintenance(agent: dict) -> bool:
-    """Return True if the agent is, or is commanded into, maintenance."""
-    return AgentMode.MAINTENANCE.value in (
-        (agent.get("mode") or {}).get("value"),
-        (agent.get("commanded_mode") or {}).get("value"),
-    )
-
-
 def _broken_jira_notice(agent: dict) -> str:
     """Return what marking the agent as broken will do in Jira.
 
@@ -240,26 +232,6 @@ def _broken_jira_notice(agent: dict) -> str:
         f"A ticket with the details below will be opened in the {space} "
         f"Jira space{on_host}."
     )
-
-
-def _recent_provision_failures(
-    agent_id: str,
-) -> tuple[list[dict], int, bool]:
-    """Return the agent's latest failed provisions, newest first.
-
-    Also return how many provisions failed in the whole time window, and
-    whether that count may be too low: if every retained provision log
-    entry is within the window, older ones in it may have been dropped.
-    """
-    now = datetime.now(tz=timezone.utc)
-    log = database.get_provision_log(
-        agent_id,
-        start_datetime=now - timedelta(days=BROKEN_FAILURES_DAYS),
-        stop_datetime=now,
-    )
-    failures = [entry for entry in log if entry.get("exit_code") != 0]
-    truncated = len(log) >= database.PROVISION_LOG_LIMIT
-    return failures[::-1][:BROKEN_FAILURES_LIMIT], len(failures), truncated
 
 
 @views.route("/agents")
@@ -360,9 +332,11 @@ def agent_detail(agent_id):
         # Avoid division by zero
         agent_info["provision_success_rate"] = 0
 
-    can_mark_broken = _is_logged_in() and not _in_maintenance(agent_info)
+    can_mark_broken = _is_logged_in() and not tickets.in_maintenance(
+        agent_info
+    )
     failures, failures_total, failures_truncated = (
-        _recent_provision_failures(agent_id)
+        tickets.recent_provision_failures(agent_id)
         if can_mark_broken
         else ([], 0, False)
     )
@@ -404,55 +378,32 @@ def agent_mark_broken(agent_id):
         return make_response("Agent not found", HTTPStatus.NOT_FOUND)
     detail_url = url_for("testflinger.agent_detail", agent_id=agent_id)
 
-    description = request.form.get("description", "").strip()
-    error = None
-    if not description:
-        error = "A description is required to mark the agent as broken."
-    elif len(description) > BROKEN_DESCRIPTION_MAX:
-        error = (
-            "The description must be at most "
-            f"{BROKEN_DESCRIPTION_MAX} characters."
+    reporter = session.get("user_email") or session.get("user_sub")
+    try:
+        outcome, ticket_key = tickets.mark_agent_broken(
+            agent_id,
+            agent,
+            request.form.get("description", ""),
+            reporter,
         )
-    elif _in_maintenance(agent):
-        error = f"{agent_id} is already in maintenance."
-    if error:
-        flash(error, "negative")
+    except MarkBrokenError as error:
+        flash(str(error), "negative")
         return redirect(detail_url)
 
-    reporter = session.get("user_email") or session.get("user_sub")
-    failures, failures_total, failures_truncated = _recent_provision_failures(
-        agent_id
-    )
-    report = MaintenanceReport(
-        client_id=reporter,
-        time=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        comment=f"Marked as broken by {reporter}: {description}",
-        provision_failures=failures,
-        provision_failures_total=failures_total,
-        provision_failures_days=BROKEN_FAILURES_DAYS,
-        provision_failures_truncated=failures_truncated,
-    )
-    if open_maintenance_ticket(
-        agent_id,
-        f"Agent {agent_id} was marked as broken",
-        report,
-        agent=agent,
-        changed_by=reporter,
-    ):
+    if outcome == BrokenJiraOutcome.CREATED:
         flash(
             f"{agent_id} was put into maintenance. "
             "A Jira ticket is being created.",
             "positive",
         )
-    elif agent.get("jira_space") and tickets.is_configured():
-        ticket_key = (agent.get("jira_ticket") or {}).get("key")
+    elif outcome == BrokenJiraOutcome.EXISTING:
         flash(
             f"{agent_id} was put into maintenance. It already has a Jira "
             f"ticket{f' ({ticket_key})' if ticket_key else ''}, so no new "
             "ticket was created; please add your details there.",
             "caution",
         )
-    elif not agent.get("jira_space"):
+    elif outcome == BrokenJiraOutcome.NO_SPACE:
         flash(
             f"{agent_id} was put into maintenance. No Jira ticket was "
             "created because this agent has no Jira space.",
