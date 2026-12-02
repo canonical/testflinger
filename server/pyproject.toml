@@ -1,5 +1,5 @@
 [build-system]
-requires = ["uv-build>=0.12,<0.13"]
+requires = ["uv-build>=0.13,<0.14"]
 build-backend = "uv_build"
 
 [project]
@@ -92,7 +92,7 @@ convention = "pep257"
 
 [tool.djlint]
 profile = "jinja"
-ignore = "H023,H021"
+ignore = "H023,H021,H025"
 indent = 2
 
 [tool.uv.sources]

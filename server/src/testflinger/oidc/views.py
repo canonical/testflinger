@@ -42,6 +42,7 @@ def callback():
         userinfo = token["userinfo"]
         session["user"] = userinfo["name"]
         session["user_sub"] = userinfo["sub"]
+        session["user_email"] = userinfo.get("email", "")
         register_oidc_client(userinfo)
         # Log successful OIDC authentication
         current_app.owasp_logger.authn_login_success(
