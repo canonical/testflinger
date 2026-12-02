@@ -16,6 +16,7 @@
 """Unit tests for the agent endpoints of the Testflinger v2 API."""
 
 import time
+from datetime import datetime, timezone
 from http import HTTPStatus
 from unittest.mock import patch
 
@@ -1190,3 +1191,172 @@ def test_link_without_label_still_creates_ticket(
 
     description = ticket_mock.call_args.kwargs["description"]
     assert "Link (link): https://example.com" in description
+
+
+# ---------------------------------------------------------------------------
+# POST /v2/agents/{name}/broken  — a user reports an agent as broken
+# ---------------------------------------------------------------------------
+
+
+def _mark_broken(app, description="it is broken", role=None):
+    header = get_access_token_header(
+        "user@example.com", role or ServerRoles.CONTRIBUTOR
+    )
+    return app.post(
+        "/v2/agents/agent1/broken",
+        json={"description": description},
+        headers=header,
+    )
+
+
+def test_mark_broken_commands_maintenance_and_opens_ticket(
+    mongo_app, ticket_mock
+):
+    """Marking an agent as broken reports who did it and recent failures."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one({"name": "agent1", "jira_space": "TESTOPS"})
+    failure = {
+        "job_id": "failed-job",
+        "exit_code": 1,
+        "detail": "provision_fail",
+        "timestamp": datetime.now(timezone.utc),
+    }
+
+    with patch.object(database, "get_provision_log", return_value=[failure]):
+        output = _mark_broken(app, "  it is broken  ")
+
+    assert output.status_code == HTTPStatus.OK
+    assert output.json == {
+        "agent": "agent1",
+        "commanded_mode": "maintenance",
+        "jira": "created",
+        "jira_ticket": None,
+    }
+    commanded = mongo.agents.find_one({"name": "agent1"})["commanded_mode"]
+    assert commanded["value"] == "maintenance"
+    assert commanded["changed_by"] == "user@example.com"
+    comment = "Marked as broken by user@example.com: it is broken"
+    assert commanded["comment"].endswith(comment)
+    kwargs = ticket_mock.call_args.kwargs
+    assert kwargs["summary"] == "Agent agent1 was marked as broken"
+    assert "Reported by: user@example.com" in kwargs["description"]
+    assert "failed-job" in kwargs["description"]
+
+
+@pytest.mark.parametrize("key", ["TESTOPS-7", None])
+def test_mark_broken_with_existing_ticket(mongo_app, ticket_mock, key):
+    """An agent with a ticket gets no new one; its key is returned."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one(
+        {
+            "name": "agent1",
+            "jira_space": "TESTOPS",
+            "jira_ticket": {"key": key},
+        }
+    )
+
+    output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.OK
+    assert output.json["jira"] == "existing"
+    assert output.json["jira_ticket"] == key
+    ticket_mock.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("agent", "configured", "outcome"),
+    [
+        ({"name": "agent1"}, True, "no_space"),
+        ({"name": "agent1", "jira_space": "TESTOPS"}, False, "not_configured"),
+    ],
+)
+def test_mark_broken_without_jira(
+    mongo_app, ticket_mock, agent, configured, outcome
+):
+    """Without Jira the agent is still put into maintenance."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one(agent)
+
+    with patch.object(tickets, "is_configured", return_value=configured):
+        output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.OK
+    assert output.json["jira"] == outcome
+    assert output.json["jira_ticket"] is None
+    ticket_mock.assert_not_called()
+    record = mongo.agents.find_one({"name": "agent1"})
+    assert record["commanded_mode"]["value"] == "maintenance"
+
+
+@pytest.mark.parametrize(
+    ("description", "message"),
+    [
+        ("   ", "A description is required"),
+        (
+            "x" * (tickets.BROKEN_DESCRIPTION_MAX + 1),
+            "The description must be at most",
+        ),
+    ],
+)
+def test_mark_broken_rejects_bad_description(
+    mongo_app, ticket_mock, description, message
+):
+    """An empty or too long description is rejected."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one({"name": "agent1", "jira_space": "TESTOPS"})
+
+    output = _mark_broken(app, description)
+
+    assert output.status_code == HTTPStatus.BAD_REQUEST
+    assert output.json["message"].startswith(message)
+    assert "commanded_mode" not in mongo.agents.find_one({"name": "agent1"})
+    ticket_mock.assert_not_called()
+
+
+def test_mark_broken_missing_agent(mongo_app):
+    """Marking an unknown agent as broken returns 404."""
+    app, mongo = mongo_app
+
+    output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.NOT_FOUND
+    assert output.json["message"] == "Agent not found"
+    assert mongo.agents.find_one({"name": "agent1"}) is None
+
+
+@pytest.mark.parametrize("field", ["mode", "commanded_mode"])
+def test_mark_broken_rejects_agent_in_maintenance(
+    mongo_app, ticket_mock, field
+):
+    """An agent already in, or commanded into, maintenance is a conflict."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one(
+        {
+            "name": "agent1",
+            "jira_space": "TESTOPS",
+            field: {"value": "maintenance", "changed_by": "admin-id"},
+        }
+    )
+
+    output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.CONFLICT
+    assert output.json["message"] == "agent1 is already in maintenance."
+    record = mongo.agents.find_one({"name": "agent1"})
+    assert record[field]["changed_by"] == "admin-id"
+    ticket_mock.assert_not_called()
+
+
+def test_mark_broken_rejects_agent_credentials(mongo_app, agent_auth_header):
+    """Agents cannot mark an agent as broken."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one({"name": "agent1"})
+
+    output = app.post(
+        "/v2/agents/agent1/broken",
+        json={"description": "it is broken"},
+        headers=agent_auth_header,
+    )
+
+    assert output.status_code == HTTPStatus.FORBIDDEN
+    assert "commanded_mode" not in mongo.agents.find_one({"name": "agent1"})

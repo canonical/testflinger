@@ -410,6 +410,16 @@ def do_setup(
     if "/commanded_mode" in endpoint:
         test_data = {"commanded_mode": "offline"}
 
+    if endpoint.endswith("/broken"):
+        # A previous role may have put the agent into maintenance
+        response = app.patch(
+            endpoint.replace("/broken", "/commanded_mode"),
+            json={"commanded_mode": "online"},
+            headers=setup_headers,
+        )
+        assert response.status_code == HTTPStatus.NO_CONTENT
+        test_data = {"description": "it is broken"}
+
     return endpoint, test_data
 
 

@@ -880,6 +880,55 @@
         ],
         "type": "object"
       },
+      "MarkBrokenIn": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "type": "object"
+      },
+      "MarkBrokenOut": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "commanded_mode": {
+            "enum": [
+              "online",
+              "maintenance",
+              "offline",
+              "restart"
+            ],
+            "type": "string"
+          },
+          "jira": {
+            "enum": [
+              "created",
+              "existing",
+              "no_space",
+              "not_configured"
+            ],
+            "type": "string"
+          },
+          "jira_ticket": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "commanded_mode",
+          "jira",
+          "jira_ticket"
+        ],
+        "type": "object"
+      },
       "ModeOut": {
         "additionalProperties": false,
         "properties": {
@@ -3527,6 +3576,91 @@
           }
         },
         "summary": "Get all agent data.",
+        "tags": [
+          "V2"
+        ],
+        "x-permission-roles": [
+          "admin",
+          "manager",
+          "contributor"
+        ]
+      }
+    },
+    "/v2/agents/{agent_name}/broken": {
+      "post": {
+        "description": "The agent is commanded into maintenance and, if it has a Jira space and\nJira is configured, a ticket is opened in the background with the\ndescription and the agent's recent provision failures. This is the API\ncounterpart of the \"Mark as Broken\" button of the web UI.\n\nReturns 400 if the stripped description is empty or too long, 404 if\nthe agent does not exist and 409 if it is already in, or commanded\ninto, maintenance.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkBrokenIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkBrokenOut"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPError"
+                }
+              }
+            },
+            "description": "Empty or too long description"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPError"
+                }
+              }
+            },
+            "description": "Agent not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPError"
+                }
+              }
+            },
+            "description": "Agent already in maintenance"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              }
+            },
+            "description": "Validation error"
+          }
+        },
+        "summary": "Report an agent as broken.",
         "tags": [
           "V2"
         ],

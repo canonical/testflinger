@@ -20,6 +20,7 @@ from apiflask.validators import OneOf
 from testflinger_common.enums import AgentMode, AgentState
 
 from testflinger.api.schemas import AgentJob, AgentLink
+from testflinger.jira.tickets import BrokenJiraOutcome
 
 # Valid agent modes (v2 API constraint; v1 has no validation)
 ValidAgentModes = [mode.value for mode in AgentMode]
@@ -83,6 +84,38 @@ class CommandedModeIn(Schema):
         required=True, validate=OneOf(ValidAgentModes)
     )
     comment = fields.String(required=False, load_default="")
+
+
+class MarkBrokenIn(Schema):
+    """Input schema for marking an agent as broken.
+
+    ``description`` explains what is wrong with the agent; it is stripped
+    and must then be non-empty and at most ``BROKEN_DESCRIPTION_MAX``
+    characters, which the route handler checks.
+    """
+
+    description = fields.String(required=True)
+
+
+class MarkBrokenOut(Schema):
+    """Output schema for marking an agent as broken.
+
+    ``jira`` tells what happened in Jira: a new ticket is being created in
+    the background (``created``), the agent already has a ticket whose key,
+    if known yet, is in ``jira_ticket`` (``existing``), or no ticket was
+    opened because the agent has no Jira space (``no_space``) or Jira is
+    not configured on the server (``not_configured``).
+    """
+
+    agent = fields.String(required=True)
+    commanded_mode = fields.String(
+        required=True, validate=OneOf(ValidAgentModes)
+    )
+    jira = fields.String(
+        required=True,
+        validate=OneOf([outcome.value for outcome in BrokenJiraOutcome]),
+    )
+    jira_ticket = fields.String(required=True, allow_none=True)
 
 
 class ModeOut(Schema):

@@ -28,6 +28,7 @@ from testflinger_common.enums import AgentMode, ServerRoles
 from testflinger import database, jira
 from testflinger.api.auth import authenticate, require_role
 from testflinger.api.v2 import schemas, v2
+from testflinger.jira import tickets
 
 
 def _attach_restricted_to(agents: list[dict]) -> None:
@@ -206,3 +207,50 @@ def agents_patch_commanded_mode(agent_name, json_data):
         changed_by=g.client_id,
     )
     return "", HTTPStatus.NO_CONTENT
+
+
+@v2.post("/agents/<agent_name>/broken")
+@authenticate
+@require_role(ServerRoles.ADMIN, ServerRoles.MANAGER, ServerRoles.CONTRIBUTOR)
+@v2.input(schemas.MarkBrokenIn, location="json")
+@v2.output(schemas.MarkBrokenOut)
+@v2.doc(
+    responses={
+        HTTPStatus.BAD_REQUEST: "Empty or too long description",
+        HTTPStatus.NOT_FOUND: "Agent not found",
+        HTTPStatus.CONFLICT: "Agent already in maintenance",
+    }
+)
+def agents_mark_broken(agent_name, json_data):
+    """Report an agent as broken.
+
+    The agent is commanded into maintenance and, if it has a Jira space and
+    Jira is configured, a ticket is opened in the background with the
+    description and the agent's recent provision failures. This is the API
+    counterpart of the "Mark as Broken" button of the web UI.
+
+    Returns 400 if the stripped description is empty or too long, 404 if
+    the agent does not exist and 409 if it is already in, or commanded
+    into, maintenance.
+    """
+    agent = database.get_agent_info(agent_name)
+    if not agent:
+        abort(HTTPStatus.NOT_FOUND, message="Agent not found")
+
+    # Without OIDC, anonymous callers have no client id
+    reporter = g.client_id or "anonymous"
+    try:
+        outcome, ticket_key = tickets.mark_agent_broken(
+            agent_name, agent, json_data["description"], reporter
+        )
+    except tickets.InvalidDescriptionError as error:
+        abort(HTTPStatus.BAD_REQUEST, message=str(error))
+    except tickets.AlreadyInMaintenanceError as error:
+        abort(HTTPStatus.CONFLICT, message=str(error))
+
+    return {
+        "agent": agent_name,
+        "commanded_mode": AgentMode.MAINTENANCE.value,
+        "jira": outcome.value,
+        "jira_ticket": ticket_key,
+    }
