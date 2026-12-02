@@ -46,6 +46,7 @@ runs:
       uses: $/.github/actions/testflinger-setup
       with:
         server: ${{ inputs.server }}
+        retries: ${{ inputs.retries }}
 
     - name: Create job file, if required
       id: create-job-file
