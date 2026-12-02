@@ -171,6 +171,19 @@ class ControlHostConnectorTests(unittest.TestCase):
             "192.168.1.2", "otheruser", "mypassword"
         )
 
+    def test_copy_ssh_id_without_job_data(self):
+        """Test the fallback credentials when `job_data` was never set."""
+        fake_config = {"device_ip": "1.1.1.1", "control_host": "control-host"}
+        connector = MockConnector(fake_config)
+        connector.config = {"device_ip": "192.168.1.2"}
+
+        connector.copy_ssh_key = Mock()
+        connector._copy_ssh_id()
+
+        connector.copy_ssh_key.assert_called_once_with(
+            "192.168.1.2", "ubuntu", "ubuntu"
+        )
+
     def test_copy_ssh_id_raises(self):
         """Test the function raises a ProvisioningError exception
         in case of failure.
