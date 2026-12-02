@@ -32,6 +32,71 @@
       packageNameTemplate: "canonical/vanilla-framework",
       versioningTemplate: "semver",
       extractVersionTemplate: "^v?(?<version>\\d+\\.\\d+\\.\\d+)$"
-    }
-  ]
+    },
+    {
+      description: "Automerge minor and patch Python development dependencies",
+      matchManagers: ["pep621"],
+      matchDepTypes: ["dependency-groups"],
+      matchJsonata: ["managerData.depGroup = 'dev'"],
+      matchUpdateTypes: ["minor", "patch"],
+      automerge: true,
+    },
+    {
+      description: "Automerge minor and patch pre-commit hooks",
+      matchManagers: ["pre-commit"],
+      matchUpdateTypes: ["minor", "patch"],
+      automerge: true,
+    },
+    {
+      description: "Ubuntu release upgrades need manual review",
+      matchPackageNames: ["ubuntu"],
+      enabled: false,
+    },
+    {
+      description: "Python minor and major upgrades need manual review",
+      matchPackageNames: ["python"],
+      matchUpdateTypes: ["major", "minor"],
+      enabled: false,
+    },
+    {
+      description: "Keep zizmor packages in sync",
+      matchPackageNames: [
+        "zizmor",
+        "ghcr.io/zizmorcore/zizmor",
+        "zizmorcore/zizmor-pre-commit",
+      ],
+      groupName: "zizmor",
+      groupSlug: "zizmor",
+    },
+    {
+      description: "Keep uv packages in sync",
+      matchPackageNames: [
+        "uv",
+        "ghcr.io/astral-sh/uv",
+        "astral-sh/uv-pre-commit",
+      ],
+      groupName: "uv",
+      groupSlug: "uv",
+    },
+    {
+      description: "Keep ruff packages in sync",
+      matchPackageNames: [
+        "ruff",
+        "ghcr.io/astral-sh/ruff",
+        "astral-sh/ruff-pre-commit",
+      ],
+      groupName: "ruff",
+      groupSlug: "ruff",
+    },
+    {
+      description: "Keep ty packages in sync",
+      matchPackageNames: [
+        "ty",
+        "ghcr.io/astral-sh/ty",
+        "astral-sh/ty-pre-commit",
+      ],
+      groupName: "ty",
+      groupSlug: "ty",
+    },
+  ],
 }
