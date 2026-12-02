@@ -2,6 +2,11 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended"],
   dependencyDashboard: { enabled: false },
+  "pre-commit": { enabled: true },
+  lockFileMaintenance: {
+    enabled: true,
+    automerge: true,
+  },
   minimumReleaseAge: "14 days",
   customManagers: [
     {
