@@ -7,6 +7,8 @@
     enabled: true,
     automerge: true,
   },
+  labels: ["dependencies"],
+  vulnerabilityAlerts: { labels: ["security"] },
   minimumReleaseAge: "14 days",
   customManagers: [
     {
