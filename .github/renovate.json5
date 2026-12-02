@@ -1,6 +1,6 @@
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  extends: ["config:recommended"],
+  extends: ["config:recommended", ":semanticCommits"],
   dependencyDashboard: { enabled: false },
   "pre-commit": { enabled: true },
   lockFileMaintenance: {
