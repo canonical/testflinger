@@ -133,6 +133,44 @@ class ControlHostConnectorTests(unittest.TestCase):
             "192.168.1.2", "myuser", "mypassword"
         )
 
+    def test_copy_ssh_id_explicit_credentials(self):
+        """Test explicitly provided credentials override `test_data`."""
+        fake_config = {"device_ip": "1.1.1.1", "control_host": "control-host"}
+        connector = MockConnector(fake_config)
+        connector.job_data = {
+            "test_data": {
+                "test_username": "myuser",
+                "test_password": "mypassword",
+            }
+        }
+        connector.config = {"device_ip": "192.168.1.2"}
+
+        connector.copy_ssh_key = Mock()
+        connector._copy_ssh_id("otheruser", "otherpassword")
+
+        connector.copy_ssh_key.assert_called_once_with(
+            "192.168.1.2", "otheruser", "otherpassword"
+        )
+
+    def test_copy_ssh_id_keeps_explicit_username(self):
+        """Test only the missing credential is taken from `test_data`."""
+        fake_config = {"device_ip": "1.1.1.1", "control_host": "control-host"}
+        connector = MockConnector(fake_config)
+        connector.job_data = {
+            "test_data": {
+                "test_username": "myuser",
+                "test_password": "mypassword",
+            }
+        }
+        connector.config = {"device_ip": "192.168.1.2"}
+
+        connector.copy_ssh_key = Mock()
+        connector._copy_ssh_id(username="otheruser")
+
+        connector.copy_ssh_key.assert_called_once_with(
+            "192.168.1.2", "otheruser", "mypassword"
+        )
+
     def test_copy_ssh_id_raises(self):
         """Test the function raises a ProvisioningError exception
         in case of failure.

@@ -317,26 +317,27 @@ class ControlHostConnector(ABC, DefaultDevice):
         )
         return True
 
-    def _copy_ssh_id(self):
-        """Copy the ssh id to the device."""
+    def _copy_ssh_id(self, username=None, password=None):
+        """Copy the ssh id to the device.
+
+        The test user and its password are read from `test_data` unless
+        the caller supplies them explicitly.
+        """
         logger.info("Copying the agent's SSH public key to the DUT.")
 
-        try:
-            test_username = self.job_data.get("test_data", {}).get(
-                "test_username", "ubuntu"
-            )
-            test_password = self.job_data.get("test_data", {}).get(
-                "test_password", "ubuntu"
-            )
-        except AttributeError:
-            test_username = "ubuntu"
-            test_password = "ubuntu"
+        if username is None or password is None:
+            try:
+                test_data = self.job_data.get("test_data") or {}
+            except AttributeError:
+                test_data = {}
+            username = username or test_data.get("test_username", "ubuntu")
+            password = password or test_data.get("test_password", "ubuntu")
 
         try:
             self.copy_ssh_key(
                 self.config["device_ip"],
-                test_username,
-                test_password,
+                username,
+                password,
             )
         except RuntimeError as e:
             raise ProvisioningError(
