@@ -15,6 +15,7 @@
 import base64
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 from testflinger_device_connectors.devices import ProvisioningError
 from testflinger_device_connectors.devices.oem_autoinstall.control_host_oem import (  # noqa: E501
@@ -174,11 +175,72 @@ class ControlHostOemTests(unittest.TestCase):
         self.assertIn("stock", str(context.exception))
         self.assertIn("bios", str(context.exception))
 
-    def test_post_run_actions_noop(self):
-        """Test that _post_run_actions does not raise any exceptions."""
+    def test_post_run_actions_copies_ssh_id_for_stock(self):
+        """Test the agent SSH key is copied for stock ISO installs."""
         device = self._create_device()
-        # This should not raise any exceptions
+        device.job_data = {
+            "provision_data": {
+                "control_host_iso_url": "http://example.com/image.iso",
+                "control_host_iso_type": "stock",
+            },
+            "test_data": {
+                "test_username": "testuser",
+                "test_password": "testpassword",
+            },
+        }
+        device._copy_ssh_id = Mock()
+
         device._post_run_actions(None)
+
+        device._copy_ssh_id.assert_called_once_with("testuser", "testpassword")
+
+    def test_post_run_actions_copies_ssh_id_with_defaults(self):
+        """Test the default credentials are used without `test_data`."""
+        device = self._create_device()
+        device.job_data = {
+            "provision_data": {
+                "control_host_iso_url": "http://example.com/image.iso",
+                "control_host_iso_type": "stock",
+            }
+        }
+        device._copy_ssh_id = Mock()
+
+        device._post_run_actions(None)
+
+        device._copy_ssh_id.assert_called_once_with("ubuntu", "insecure")
+
+    def test_post_run_actions_skips_non_stock_iso_types(self):
+        """Test other ISO types keep their previous (no-op) behaviour."""
+        for iso_type in ("bootstrap", "bios", "dummyefi"):
+            with self.subTest(iso_type=iso_type):
+                device = self._create_device()
+                device.job_data = {
+                    "provision_data": {
+                        "control_host_iso_url": "http://example.com/i.iso",
+                        "control_host_iso_type": iso_type,
+                    }
+                }
+                device._copy_ssh_id = Mock()
+
+                device._post_run_actions(None)
+
+                device._copy_ssh_id.assert_not_called()
+
+    def test_post_run_actions_raises_on_copy_failure(self):
+        """Test a failed key copy fails the provisioning phase."""
+        device = self._create_device()
+        device.job_data = {
+            "provision_data": {
+                "control_host_iso_url": "http://example.com/image.iso",
+                "control_host_iso_type": "stock",
+            }
+        }
+        device._copy_ssh_id = Mock(
+            side_effect=ProvisioningError("Cannot copy the agent's SSH key")
+        )
+
+        with self.assertRaises(ProvisioningError):
+            device._post_run_actions(None)
 
     def test_provision_method_constant(self):
         """Test that the PROVISION_METHOD constant is set correctly."""
