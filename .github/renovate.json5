@@ -10,6 +10,7 @@
   labels: ["dependencies"],
   vulnerabilityAlerts: { labels: ["security"] },
   minimumReleaseAge: "14 days",
+  minimumReleaseAgeBehaviour: "timestamp-optional",
   customManagers: [
     {
       description: "Update Rust version in charmcraft.yaml",
