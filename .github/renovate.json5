@@ -33,6 +33,8 @@
       versioningTemplate: "semver",
       extractVersionTemplate: "^v?(?<version>\\d+\\.\\d+\\.\\d+)$"
     },
+  ],
+  packageRules: [
     {
       description: "Automerge minor and patch Python development dependencies",
       matchManagers: ["pep621"],
