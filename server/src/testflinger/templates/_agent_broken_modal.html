@@ -24,9 +24,8 @@
         <h3 class="p-notification__title">This takes the agent out of service</h3>
         <p class="p-notification__message">
           It will be put into maintenance and stop taking new jobs (a running
-          job finishes first) until an admin brings it back online. If the
-          agent is linked to a Jira project, a ticket will be opened with the
-          details below.
+          job finishes first) until an admin brings it back online.
+          {{ broken_jira_notice }}
         </p>
       </div>
     </div>

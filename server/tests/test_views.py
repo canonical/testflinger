@@ -1948,6 +1948,55 @@ def test_agent_detail_shows_mark_broken_for_logged_in_users(oidc_app):
     assert "passed-job" not in modal
 
 
+@pytest.mark.parametrize(
+    ("fields", "configured", "notice"),
+    [
+        (
+            {},
+            True,
+            "A ticket with the details below will be opened in the "
+            "TESTOPS Jira space on jira.example.com.",
+        ),
+        (
+            {"jira_ticket": {"key": "TESTOPS-7", "token": "t"}},
+            True,
+            "This agent already has Jira ticket TESTOPS-7 on "
+            "jira.example.com, so no new ticket will be opened",
+        ),
+        (
+            {"jira_space": None},
+            True,
+            "No Jira ticket will be opened because this agent has no "
+            "Jira space.",
+        ),
+        (
+            {},
+            False,
+            "No Jira ticket will be opened because Jira is not "
+            "configured on this server.",
+        ),
+    ],
+)
+def test_agent_detail_mark_broken_states_jira_outcome(
+    oidc_app, monkeypatch, fields, configured, notice
+):
+    """The dialog says whether and where a Jira ticket will be opened."""
+    monkeypatch.setenv("JIRA_BASE_URL", "https://jira.example.com/")
+    client = _make_oidc_user_client(oidc_app)
+    mongo_client = mongomock.MongoClient()
+    _insert_broken_agent(mongo_client, **fields)
+
+    with (
+        patch("testflinger.database.mongo", mongo_client),
+        patch.object(tickets, "is_configured", return_value=configured),
+        _patch_provision_log(),
+    ):
+        page = client.get("/agents/agent1").get_data(as_text=True)
+
+    modal = page.split('id="broken-modal"', 1)[1]
+    assert notice in " ".join(modal.split())
+
+
 def test_agent_detail_counts_all_recent_provision_failures(oidc_app):
     """The dialog gets the total of failures beyond the listed ones."""
     app, _ = oidc_app

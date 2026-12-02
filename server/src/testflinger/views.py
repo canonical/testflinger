@@ -16,9 +16,11 @@
 """Additional views not associated with the API."""
 
 import hmac
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
+from urllib.parse import urlparse
 
 from apiflask import APIBlueprint
 from flask import (
@@ -208,6 +210,38 @@ def _in_maintenance(agent: dict) -> bool:
     )
 
 
+def _broken_jira_notice(agent: dict) -> str:
+    """Return what marking the agent as broken will do in Jira.
+
+    :param agent: The agent's data.
+    :return: A sentence for the "Mark as Broken" dialog.
+    """
+    space = agent.get("jira_space")
+    if not space:
+        return (
+            "No Jira ticket will be opened because this agent has no "
+            "Jira space."
+        )
+    if not tickets.is_configured():
+        return (
+            "No Jira ticket will be opened because Jira is not "
+            "configured on this server."
+        )
+    host = urlparse(os.environ.get("JIRA_BASE_URL", "")).netloc
+    on_host = f" on {host}" if host else ""
+    if agent.get("jira_ticket"):
+        key = agent["jira_ticket"].get("key")
+        ticket = f"Jira ticket {key}" if key else "a Jira ticket"
+        return (
+            f"This agent already has {ticket}{on_host}, so no new "
+            "ticket will be opened; please add your details there."
+        )
+    return (
+        f"A ticket with the details below will be opened in the {space} "
+        f"Jira space{on_host}."
+    )
+
+
 def _recent_provision_failures(
     agent_id: str,
 ) -> tuple[list[dict], int, bool]:
@@ -342,6 +376,9 @@ def agent_detail(agent_id):
         provision_failures_truncated=failures_truncated,
         broken_failures_days=BROKEN_FAILURES_DAYS,
         broken_description_max=BROKEN_DESCRIPTION_MAX,
+        broken_jira_notice=(
+            _broken_jira_notice(agent_info) if can_mark_broken else ""
+        ),
     )
 
 
