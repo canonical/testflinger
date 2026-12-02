@@ -1,8 +1,8 @@
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended"],
+  dependencyDashboard: { enabled: false },
   minimumReleaseAge: "14 days",
-  dependencyDashboard: false,
   customManagers: [
     {
       description: "Update Rust version in charmcraft.yaml",
