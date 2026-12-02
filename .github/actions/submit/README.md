@@ -52,7 +52,7 @@ If you wish to define your job inline, you can use the following step:
 | `attachments-relative-to`          | Reference directory for relative attachment paths.                                                              |          |                             |
 | `client-id`                        | Client ID for jobs requiring authentication.                                                                    | [^auth]  |                             |
 | `secret-key`                       | Secret key for jobs requiring authentication.                                                                   | [^auth]  |                             |
-| `retries`                          | Number of times to retry submitting the job if it failed before reaching the test phase. Requires `poll: true`. |          | `0`                         |
+| `retries`                          | Retries for the server ping, and for jobs that fail before the test phase. Job retries require `poll: true`.    |          | `0`                         |
 
 ### Outputs
 
