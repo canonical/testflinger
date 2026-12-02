@@ -279,7 +279,7 @@ class TestflingerAgent:
 
     def handle_mode_changes(self) -> bool:
         """Respond to requested mode changes.
-        
+
         :return: True if agent mode allows for processing jobs,
             False otherwise
         """
