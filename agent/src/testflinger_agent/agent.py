@@ -282,14 +282,15 @@ class TestflingerAgent:
         # Now, we need to simply as to change into that mode if not already
         # in the correct mode:
         if self.current_mode != next_mode:
-            if next_mode == AgentMode.RESTART:
-                self.restart_agent(comment)
-            elif next_mode == AgentMode.OFFLINE:
-                self.go_offline(comment)
-            elif next_mode == AgentMode.MAINTENANCE:
-                self.enter_maintenance_mode(comment)
-            else:
-                self.go_online()
+            match next_mode:
+                case AgentMode.RESTART:
+                    self.restart_agent(comment)
+                case AgentMode.OFFLINE:
+                    self.go_offline(comment)
+                case AgentMode.MAINTENANCE:
+                    self.enter_maintenance_mode(comment)
+                case _:
+                    self.go_online()
 
         if next_mode in (AgentMode.ONLINE, AgentMode.MAINTENANCE):
             return True
@@ -373,6 +374,7 @@ class TestflingerAgent:
 
     def process_one_job(self):
         """Coordinate checks for new jobs and handling them if they exist."""
+        logger.info("Checking for jobs")
         job_data = self.get_a_job()
         if not job_data:
             return
@@ -557,7 +559,7 @@ class TestflingerAgent:
                     event_emitter.emit_event(TestEvent.CLEANUP_FAIL)
                 else:
                     event_emitter.emit_event(TestEvent.CLEANUP_SUCCESS)
-            event_emitter.emit_event(TestEvent.JOB_END, job_end_reason)
+                event_emitter.emit_event(TestEvent.JOB_END, job_end_reason)
 
         if rundir:
             try:
@@ -572,6 +574,9 @@ class TestflingerAgent:
                 )
                 target_path = results_basedir / rundir.name
                 shutil.move(str(rundir), str(target_path))
+
+        # Now that all job-related tasks are complete, return to waiting:
+        self.send_agent_state(AgentState.WAITING)
 
     def retry_old_results(self):
         """Retry sending results that we previously failed to send."""
@@ -600,10 +605,9 @@ class TestflingerAgent:
         self.needs_restart = True
 
     def loop(self, check_interval: int):
-        """Outer agent loop.
+        """Agent mode loop, check for mode changes and execute jobs.
 
-        :check_interval: int
-        :return:
+        :check_interval: How often to check for new mode and/or new jobs.
         """
         # Track the current non-operational mode so we only transition once
         # per edge and call the correct exit method when the mode clears.
@@ -611,7 +615,7 @@ class TestflingerAgent:
             # Only check agent status and process jobs if server is available
             self.client.wait_for_server_connectivity()
 
-            work_jobs = self.handle_mode_changes()
+            can_work_jobs = self.handle_mode_changes()
             t0 = time.time()
 
             # When agents are new or haven't been running for a while, they
@@ -620,18 +624,15 @@ class TestflingerAgent:
                 self.current_mode, self.comment, self.updated_at
             )
 
-            if work_jobs:
-                self.send_agent_state(AgentState.WAITING)
+            # Process old jobs. Note: this is still attempted as needed even
+            # in modes where the agent is not performing NEW work, as this is
+            # an effort to ensure that already-completed work is sent to the
+            # server.s
+            # TODO: add a state to the agent to represent this phase of
+            #  execution if it is ever found to be blocking
+            self.retry_old_results()
 
-                # Refresh the updated_at timestamp on advertised queues
-                self.client.post_advertised_queues()
-                logger.info("Checking jobs")
-
-                # Process old jobs
-                # TODO: add a state to the agent to represent this phase of
-                #  execution if it is ever found to be blocking
-                self.retry_old_results()
-
+            if can_work_jobs:
                 # If processing old jobs took longer than a typical wait cycle
                 # then we will skip to the next iteration of the loop to
                 # re-evaluate if the mode has changed instead of processing
