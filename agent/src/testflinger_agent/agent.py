@@ -194,7 +194,7 @@ class TestflingerAgent:
             clears the server-side comment.
         :param state: Only relevant for ONLINE and MAINTENANCE modes, default
             is None (no change).
-        :param queues: If set, update the qgent queues to match this list.
+        :param queues: If set, update the agent queues to match this list.
         """
         self.current_mode = mode
         self.comment = comment
@@ -274,12 +274,16 @@ class TestflingerAgent:
         return (self.commanded_mode, self.comment)
 
     def handle_mode_changes(self) -> bool:
-        """Respond to requested mode changes."""
+        """Respond to requested mode changes.
+        
+        :return: True if agent mode allows for processing jobs,
+            False otherwise
+        """
         # determine_next_mode will resolve the agent's internal state against
         # that of the server and determine what the next mode will be.
         next_mode, comment = self.determine_next_mode()
 
-        # Now, we need to simply as to change into that mode if not already
+        # Now, we need to simply ask to change into that mode if not already
         # in the correct mode:
         if self.current_mode != next_mode:
             match next_mode:
@@ -301,7 +305,9 @@ class TestflingerAgent:
         """Request restart mode, then exit so the supervisor restarts us."""
         logger.info("Restarting agent")
         # Must let the server know we're restarting so that it can determine
-        # our next startup mode.
+        # our next startup mode. The server will store the current mode
+        # and set that as the commanded_mode for the agent to use on
+        # startup.
         self.set_agent_mode(AgentMode.RESTART, comment)
         sys.exit("Restart Requested")
 
@@ -320,7 +326,7 @@ class TestflingerAgent:
         )
 
     def go_offline(self, comment: str = "") -> None:
-        """Go offline: advertise no queues and set OFFLINE mode."""
+        """Go offline: set OFFLINE mode, ensure no maintenance queue."""
         logger.info("Going offline.")
         queues = self.client.config.get("job_queues", [])
         self.set_agent_mode(AgentMode.OFFLINE, comment, queues=queues)
@@ -640,7 +646,7 @@ class TestflingerAgent:
                 if time.time() - t0 > check_interval:
                     continue
 
-                # Finally, after we know that the current state indcates that
+                # Finally, after we know that the current state indicates that
                 # jobs should be processed and all the old results have been
                 # transmitted, process new jobs
                 self.process_one_job()
