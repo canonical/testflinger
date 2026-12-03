@@ -29,6 +29,7 @@ from testflinger import database, jira
 from testflinger.api.auth import authenticate, require_role
 from testflinger.api.v2 import schemas, v2
 from testflinger.jira import tickets
+from testflinger.jira.client import jira_host
 
 
 def _attach_restricted_to(agents: list[dict]) -> None:
@@ -209,6 +210,34 @@ def agents_patch_commanded_mode(agent_name, json_data):
     return "", HTTPStatus.NO_CONTENT
 
 
+@v2.get("/agents/<agent_name>/broken")
+@authenticate
+@require_role(ServerRoles.ADMIN, ServerRoles.MANAGER, ServerRoles.CONTRIBUTOR)
+@v2.output(schemas.MarkBrokenPreviewOut)
+@v2.doc(responses={HTTPStatus.NOT_FOUND: "Agent not found"})
+def agents_mark_broken_preview(agent_name):
+    """Preview what marking an agent as broken would do.
+
+    Tells whether the agent is already in maintenance and, like the
+    "Mark as Broken" dialog of the web UI, what would happen in Jira.
+
+    Returns 404 if the agent does not exist.
+    """
+    agent = database.get_agent_info(agent_name)
+    if not agent:
+        abort(HTTPStatus.NOT_FOUND, message="Agent not found")
+
+    outcome, ticket_key = tickets.broken_jira_preview(agent)
+    return {
+        "agent": agent_name,
+        "in_maintenance": tickets.in_maintenance(agent),
+        "jira": outcome.value,
+        "jira_space": agent.get("jira_space"),
+        "jira_host": jira_host(),
+        "jira_ticket": ticket_key,
+    }
+
+
 @v2.post("/agents/<agent_name>/broken")
 @authenticate
 @require_role(ServerRoles.ADMIN, ServerRoles.MANAGER, ServerRoles.CONTRIBUTOR)
@@ -252,5 +281,7 @@ def agents_mark_broken(agent_name, json_data):
         "agent": agent_name,
         "commanded_mode": AgentMode.MAINTENANCE.value,
         "jira": outcome.value,
+        "jira_space": agent.get("jira_space"),
+        "jira_host": jira_host(),
         "jira_ticket": ticket_key,
     }

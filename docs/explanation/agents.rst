@@ -82,6 +82,8 @@ The same report can be made from the command line with
 :doc:`../how-to/mark-agent-broken`), or through the
 ``POST /v2/agents/<agent_name>/broken`` API endpoint, by any user logged in to
 the CLI with an administrator, manager or contributor role.
+``GET /v2/agents/<agent_name>/broken`` shows what such a report would do in
+Jira without changing anything.
 
 
 Agent Operating Modes

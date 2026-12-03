@@ -572,3 +572,21 @@ def mark_agent_broken(
         return BrokenJiraOutcome.NOT_CONFIGURED, None
     ticket_key = (agent.get("jira_ticket") or {}).get("key")
     return BrokenJiraOutcome.EXISTING, ticket_key
+
+
+def broken_jira_preview(
+    agent: dict,
+) -> tuple[BrokenJiraOutcome, str | None]:
+    """Return what marking the agent as broken would do in Jira.
+
+    :param agent: The agent record.
+    :return: The expected outcome, and the key of the agent's existing
+        ticket, if any.
+    """
+    if not agent.get("jira_space"):
+        return BrokenJiraOutcome.NO_SPACE, None
+    if not is_configured():
+        return BrokenJiraOutcome.NOT_CONFIGURED, None
+    if agent.get("jira_ticket"):
+        return BrokenJiraOutcome.EXISTING, agent["jira_ticket"].get("key")
+    return BrokenJiraOutcome.CREATED, None

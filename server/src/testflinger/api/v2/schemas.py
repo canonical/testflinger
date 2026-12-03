@@ -97,25 +97,46 @@ class MarkBrokenIn(Schema):
     description = fields.String(required=True)
 
 
-class MarkBrokenOut(Schema):
-    """Output schema for marking an agent as broken.
+class BrokenJiraOut(Schema):
+    """What marking an agent as broken does, or would do, in Jira.
 
-    ``jira`` tells what happened in Jira: a new ticket is being created in
-    the background (``created``), the agent already has a ticket whose key,
-    if known yet, is in ``jira_ticket`` (``existing``), or no ticket was
-    opened because the agent has no Jira space (``no_space``) or Jira is
-    not configured on the server (``not_configured``).
+    ``jira`` is ``created`` when a new ticket is opened in the agent's
+    ``jira_space``, ``existing`` when the agent already has a ticket whose
+    key, if known yet, is in ``jira_ticket``, ``no_space`` when the agent
+    has no Jira space and ``not_configured`` when Jira is not configured on
+    the server. ``jira_host`` is the host name of the Jira site, if set.
     """
 
     agent = fields.String(required=True)
-    commanded_mode = fields.String(
-        required=True, validate=OneOf(ValidAgentModes)
-    )
     jira = fields.String(
         required=True,
         validate=OneOf([outcome.value for outcome in BrokenJiraOutcome]),
     )
+    jira_space = fields.String(required=True, allow_none=True)
+    jira_host = fields.String(required=True, allow_none=True)
     jira_ticket = fields.String(required=True, allow_none=True)
+
+
+class MarkBrokenPreviewOut(BrokenJiraOut):
+    """Output schema for previewing marking an agent as broken.
+
+    ``in_maintenance`` is true if the agent is already in, or commanded
+    into, maintenance, in which case it cannot be marked as broken.
+    """
+
+    in_maintenance = fields.Boolean(required=True)
+
+
+class MarkBrokenOut(BrokenJiraOut):
+    """Output schema for marking an agent as broken.
+
+    ``jira`` is ``created`` when a new ticket is being created in the
+    background.
+    """
+
+    commanded_mode = fields.String(
+        required=True, validate=OneOf(ValidAgentModes)
+    )
 
 
 class ModeOut(Schema):

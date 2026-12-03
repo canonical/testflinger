@@ -16,11 +16,9 @@
 """Additional views not associated with the API."""
 
 import hmac
-import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
-from urllib.parse import urlparse
 
 from apiflask import APIBlueprint
 from flask import (
@@ -41,7 +39,7 @@ from testflinger_common.enums import AgentMode, ServerRoles
 
 from testflinger import database
 from testflinger.jira import tickets
-from testflinger.jira.client import issue_url
+from testflinger.jira.client import issue_url, jira_host
 from testflinger.jira.tickets import (
     BROKEN_DESCRIPTION_MAX,
     BROKEN_FAILURES_DAYS,
@@ -208,29 +206,28 @@ def _broken_jira_notice(agent: dict) -> str:
     :param agent: The agent's data.
     :return: A sentence for the "Mark as Broken" dialog.
     """
-    space = agent.get("jira_space")
-    if not space:
+    outcome, key = tickets.broken_jira_preview(agent)
+    if outcome == tickets.BrokenJiraOutcome.NO_SPACE:
         return (
             "No Jira ticket will be opened because this agent has no "
             "Jira space."
         )
-    if not tickets.is_configured():
+    if outcome == tickets.BrokenJiraOutcome.NOT_CONFIGURED:
         return (
             "No Jira ticket will be opened because Jira is not "
             "configured on this server."
         )
-    host = urlparse(os.environ.get("JIRA_BASE_URL", "")).netloc
+    host = jira_host()
     on_host = f" on {host}" if host else ""
-    if agent.get("jira_ticket"):
-        key = agent["jira_ticket"].get("key")
+    if outcome == tickets.BrokenJiraOutcome.EXISTING:
         ticket = f"Jira ticket {key}" if key else "a Jira ticket"
         return (
             f"This agent already has {ticket}{on_host}, so no new "
             "ticket will be opened; please add your details there."
         )
     return (
-        f"A ticket with the details below will be opened in the {space} "
-        f"Jira space{on_host}."
+        "A ticket with the details below will be opened in the "
+        f"{agent['jira_space']} Jira space{on_host}."
     )
 
 

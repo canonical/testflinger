@@ -1210,10 +1210,11 @@ def _mark_broken(app, description="it is broken", role=None):
 
 
 def test_mark_broken_commands_maintenance_and_opens_ticket(
-    mongo_app, ticket_mock
+    mongo_app, ticket_mock, monkeypatch
 ):
     """Marking an agent as broken reports who did it and recent failures."""
     app, mongo = mongo_app
+    monkeypatch.setenv("JIRA_BASE_URL", "https://jira.example.com/")
     mongo.agents.insert_one({"name": "agent1", "jira_space": "TESTOPS"})
     failure = {
         "job_id": "failed-job",
@@ -1230,6 +1231,8 @@ def test_mark_broken_commands_maintenance_and_opens_ticket(
         "agent": "agent1",
         "commanded_mode": "maintenance",
         "jira": "created",
+        "jira_space": "TESTOPS",
+        "jira_host": "jira.example.com",
         "jira_ticket": None,
     }
     commanded = mongo.agents.find_one({"name": "agent1"})["commanded_mode"]
@@ -1360,3 +1363,82 @@ def test_mark_broken_rejects_agent_credentials(mongo_app, agent_auth_header):
 
     assert output.status_code == HTTPStatus.FORBIDDEN
     assert "commanded_mode" not in mongo.agents.find_one({"name": "agent1"})
+
+
+# ---------------------------------------------------------------------------
+# GET /v2/agents/{name}/broken  — preview marking an agent as broken
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("agent", "configured", "outcome", "key"),
+    [
+        ({"jira_space": "TESTOPS"}, True, "created", None),
+        (
+            {"jira_space": "TESTOPS", "jira_ticket": {"key": "TESTOPS-7"}},
+            True,
+            "existing",
+            "TESTOPS-7",
+        ),
+        ({}, True, "no_space", None),
+        ({"jira_space": "TESTOPS"}, False, "not_configured", None),
+    ],
+)
+def test_mark_broken_preview(
+    mongo_app, monkeypatch, agent, configured, outcome, key
+):
+    """The preview tells what marking the agent would do in Jira."""
+    app, mongo = mongo_app
+    monkeypatch.setenv("JIRA_BASE_URL", "https://jira.example.com/")
+    mongo.agents.insert_one({"name": "agent1", **agent})
+
+    with patch.object(tickets, "is_configured", return_value=configured):
+        output = app.get(
+            "/v2/agents/agent1/broken",
+            headers=get_access_token_header(
+                "user@example.com", ServerRoles.CONTRIBUTOR
+            ),
+        )
+
+    assert output.status_code == HTTPStatus.OK
+    assert output.json == {
+        "agent": "agent1",
+        "in_maintenance": False,
+        "jira": outcome,
+        "jira_space": agent.get("jira_space"),
+        "jira_host": "jira.example.com",
+        "jira_ticket": key,
+    }
+    assert "commanded_mode" not in mongo.agents.find_one({"name": "agent1"})
+
+
+def test_mark_broken_preview_agent_in_maintenance(mongo_app):
+    """The preview tells if the agent is already in maintenance."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one(
+        {"name": "agent1", "commanded_mode": {"value": "maintenance"}}
+    )
+
+    output = app.get(
+        "/v2/agents/agent1/broken",
+        headers=get_access_token_header(
+            "user@example.com", ServerRoles.CONTRIBUTOR
+        ),
+    )
+
+    assert output.status_code == HTTPStatus.OK
+    assert output.json["in_maintenance"] is True
+
+
+def test_mark_broken_preview_missing_agent(mongo_app):
+    """Previewing an unknown agent returns 404."""
+    app, _ = mongo_app
+
+    output = app.get(
+        "/v2/agents/agent1/broken",
+        headers=get_access_token_header(
+            "user@example.com", ServerRoles.CONTRIBUTOR
+        ),
+    )
+
+    assert output.status_code == HTTPStatus.NOT_FOUND

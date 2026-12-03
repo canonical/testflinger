@@ -916,6 +916,14 @@
             ],
             "type": "string"
           },
+          "jira_host": {
+            "nullable": true,
+            "type": "string"
+          },
+          "jira_space": {
+            "nullable": true,
+            "type": "string"
+          },
           "jira_ticket": {
             "nullable": true,
             "type": "string"
@@ -925,6 +933,49 @@
           "agent",
           "commanded_mode",
           "jira",
+          "jira_host",
+          "jira_space",
+          "jira_ticket"
+        ],
+        "type": "object"
+      },
+      "MarkBrokenPreviewOut": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "in_maintenance": {
+            "type": "boolean"
+          },
+          "jira": {
+            "enum": [
+              "created",
+              "existing",
+              "no_space",
+              "not_configured"
+            ],
+            "type": "string"
+          },
+          "jira_host": {
+            "nullable": true,
+            "type": "string"
+          },
+          "jira_space": {
+            "nullable": true,
+            "type": "string"
+          },
+          "jira_ticket": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "in_maintenance",
+          "jira",
+          "jira_host",
+          "jira_space",
           "jira_ticket"
         ],
         "type": "object"
@@ -3587,6 +3638,50 @@
       }
     },
     "/v2/agents/{agent_name}/broken": {
+      "get": {
+        "description": "Tells whether the agent is already in maintenance and, like the\n\"Mark as Broken\" dialog of the web UI, what would happen in Jira.\n\nReturns 404 if the agent does not exist.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkBrokenPreviewOut"
+                }
+              }
+            },
+            "description": "Successful response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPError"
+                }
+              }
+            },
+            "description": "Agent not found"
+          }
+        },
+        "summary": "Preview what marking an agent as broken would do.",
+        "tags": [
+          "V2"
+        ],
+        "x-permission-roles": [
+          "admin",
+          "manager",
+          "contributor"
+        ]
+      },
       "post": {
         "description": "The agent is commanded into maintenance and, if it has a Jira space and\nJira is configured, a ticket is opened in the background with the\ndescription and the agent's recent provision failures. This is the API\ncounterpart of the \"Mark as Broken\" button of the web UI.\n\nReturns 400 if the stripped description is empty or too long, 404 if\nthe agent does not exist and 409 if it is already in, or commanded\ninto, maintenance.",
         "parameters": [
