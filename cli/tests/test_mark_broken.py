@@ -39,17 +39,23 @@ def run_mark_broken(*args):
 @pytest.mark.parametrize(
     ("jira", "ticket", "expected"),
     [
-        ("created", None, "A Jira ticket is being created."),
+        (
+            "created",
+            None,
+            "A Jira ticket is being created in the LAB Jira space on "
+            "jira.example.com.",
+        ),
         (
             "existing",
             "LAB-1",
-            "It already has a Jira ticket (LAB-1), so no new ticket was "
-            "created; please add your details there.",
+            "It already has Jira ticket LAB-1 on jira.example.com, so no "
+            "new ticket was created; please add your details there.",
         ),
         (
             "existing",
             None,
-            "It already has a Jira ticket, so no new ticket was created",
+            "It already has a Jira ticket on jira.example.com, so no new "
+            "ticket was created",
         ),
         (
             "no_space",
@@ -75,6 +81,8 @@ def test_mark_broken(
             "agent": AGENT,
             "commanded_mode": "maintenance",
             "jira": jira,
+            "jira_space": "LAB",
+            "jira_host": "jira.example.com",
             "jira_ticket": ticket,
         },
     )
@@ -163,33 +171,86 @@ def test_mark_broken_invalid_description(
     assert not requests_mock.called
 
 
+PREVIEW = {
+    "agent": AGENT,
+    "in_maintenance": False,
+    "jira": "created",
+    "jira_space": "LAB",
+    "jira_host": "jira.example.com",
+    "jira_ticket": None,
+}
+
+
 def test_mark_broken_prompt_declined(auth_fixture, monkeypatch, requests_mock):
-    """Test declining the confirmation prompt sends no request."""
+    """Test declining the confirmation prompt doesn't mark the agent."""
     auth_fixture(ServerRoles.CONTRIBUTOR)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda: "n")
+    requests_mock.get(BROKEN_URL, json=PREVIEW)
+    post = requests_mock.post(BROKEN_URL, json={})
 
     with pytest.raises(SystemExit) as exc_info:
         run_mark_broken("-d", "broken")
 
     assert str(exc_info.value) == "Aborted."
-    assert not requests_mock.called
+    assert not post.called
 
 
 def test_mark_broken_prompt_accepted(
     auth_fixture, capsys, monkeypatch, requests_mock
 ):
-    """Test accepting the confirmation prompt marks the agent broken."""
+    """Test the prompt tells where the Jira ticket will be opened."""
     auth_fixture(ServerRoles.CONTRIBUTOR)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda: "y")
+    requests_mock.get(BROKEN_URL, json=PREVIEW)
     requests_mock.post(BROKEN_URL, json={"agent": AGENT, "jira": "created"})
 
     run_mark_broken("-d", "broken")
 
     std = capsys.readouterr()
+    assert (
+        "A Jira ticket will be opened in the LAB Jira space on "
+        "jira.example.com." in std.err
+    )
     assert f"Mark {AGENT} as broken? [y/N]" in std.err
     assert "A Jira ticket is being created." in std.out
+
+
+@pytest.mark.parametrize(
+    ("preview", "status", "expected"),
+    [
+        (
+            {**PREVIEW, "in_maintenance": True},
+            HTTPStatus.OK,
+            f"{AGENT} is already in maintenance.",
+        ),
+        (
+            {"message": "Agent not found"},
+            HTTPStatus.NOT_FOUND,
+            f"Agent '{AGENT}' not found.",
+        ),
+    ],
+)
+def test_mark_broken_preview_stops_before_prompt(
+    auth_fixture, monkeypatch, requests_mock, preview, status, expected
+):
+    """Test unknown or maintenance agents are rejected before the prompt."""
+    auth_fixture(ServerRoles.CONTRIBUTOR)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+
+    def fail_input():
+        raise AssertionError("input() should not be called")
+
+    monkeypatch.setattr("builtins.input", fail_input)
+    requests_mock.get(BROKEN_URL, json=preview, status_code=status)
+    post = requests_mock.post(BROKEN_URL, json={})
+
+    with pytest.raises(SystemExit) as exc_info:
+        run_mark_broken("-d", "broken")
+
+    assert str(exc_info.value) == expected
+    assert not post.called
 
 
 def test_mark_broken_yes_skips_prompt(

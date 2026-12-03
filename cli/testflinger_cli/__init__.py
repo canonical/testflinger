@@ -1959,12 +1959,25 @@ class TestflingerCli:
                 f"{MARK_BROKEN_DESCRIPTION_MAX} characters."
             )
 
+        try:
+            if not self.auth.is_authenticated():
+                sys.exit(
+                    "Error marking agent as broken: Authentication is required"
+                )
+        except CredentialsError as exc:
+            sys.exit(exc)
+
         if not self.args.yes and sys.stdin.isatty():
+            preview = self._mark_broken_request(
+                self.client.preview_mark_agent_broken, agent
+            )
+            if preview.get("in_maintenance"):
+                sys.exit(f"{agent} is already in maintenance.")
             # Prompt on stderr to keep stdout clean for --json output
             print(
                 f"Agent '{agent}' will be put into maintenance: it will stop "
-                "taking new jobs and a running job will finish first. A Jira "
-                "ticket may be opened with your description. An "
+                "taking new jobs and a running job will finish first. "
+                f"{self._broken_jira_message(preview, done=False)} An "
                 "administrator must bring the agent back online.",
                 file=sys.stderr,
             )
@@ -1977,16 +1990,22 @@ class TestflingerCli:
             if input().strip().lower() not in ("y", "yes"):
                 sys.exit("Aborted.")
 
-        try:
-            if not self.auth.is_authenticated():
-                sys.exit(
-                    "Error marking agent as broken: Authentication is required"
-                )
-        except CredentialsError as exc:
-            sys.exit(exc)
+        response = self._mark_broken_request(
+            self.client.mark_agent_broken, agent, description
+        )
+        if self.args.json:
+            print(json.dumps(response, sort_keys=True))
+            return
+        print(
+            f"{agent} was put into maintenance. "
+            f"{self._broken_jira_message(response, done=True)}".rstrip()
+        )
 
+    @staticmethod
+    def _mark_broken_request(request, agent: str, *args) -> dict:
+        """Send a mark-broken request, exiting with a message on errors."""
         try:
-            response = self.client.mark_agent_broken(agent, description)
+            return request(agent, *args)
         except client.HTTPError as exc:
             if exc.status == HTTPStatus.NOT_FOUND:
                 sys.exit(f"Agent '{agent}' not found.")
@@ -1996,32 +2015,42 @@ class TestflingerCli:
                 f"Error marking agent as broken: [{exc.status}] {exc.msg}"
             )
 
-        if self.args.json:
-            print(json.dumps(response, sort_keys=True))
-            return
+    @staticmethod
+    def _broken_jira_message(info: dict, done: bool) -> str:
+        """Describe what marking an agent as broken does in Jira.
 
-        message = f"{agent} was put into maintenance."
-        jira = response.get("jira")
+        :param info: Server response telling the Jira outcome
+        :param done: Whether the agent was already marked as broken
+        :return: A sentence like the one in the web UI
+        """
+        host = info.get("jira_host")
+        on_host = f" on {host}" if host else ""
+        opened = "was created" if done else "will be opened"
+        jira = info.get("jira")
         if jira == "created":
-            message += " A Jira ticket is being created."
-        elif jira == "existing":
-            ticket = response.get("jira_ticket")
-            message += (
-                " It already has a Jira ticket"
-                f"{f' ({ticket})' if ticket else ''}, so no new ticket was "
-                "created; please add your details there."
+            space = info.get("jira_space")
+            where = f" in the {space} Jira space" if space else ""
+            if done:
+                return f"A Jira ticket is being created{where}{on_host}."
+            return f"A Jira ticket will be opened{where}{on_host}."
+        if jira == "existing":
+            key = info.get("jira_ticket")
+            ticket = f"Jira ticket {key}" if key else "a Jira ticket"
+            return (
+                f"It already has {ticket}{on_host}, so no new ticket "
+                f"{opened}; please add your details there."
             )
-        elif jira == "no_space":
-            message += (
-                " No Jira ticket was created because this agent has no "
-                "Jira space."
+        if jira == "no_space":
+            return (
+                f"No Jira ticket {opened} because this agent has no Jira "
+                "space."
             )
-        elif jira == "not_configured":
-            message += (
-                " No Jira ticket was created because Jira is not "
-                "configured on this server."
+        if jira == "not_configured":
+            return (
+                f"No Jira ticket {opened} because Jira is not configured "
+                "on this server."
             )
-        print(message)
+        return ""
 
     def secret_write(self):
         """Write a secret value for the authenticated client."""

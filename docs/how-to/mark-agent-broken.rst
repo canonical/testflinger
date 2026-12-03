@@ -13,8 +13,9 @@ description of the problem (at most 2000 characters):
 
     $ testflinger-cli mark-broken <agent_name> --description "Fails to boot after provisioning"
 
-The CLI asks for confirmation before contacting the server; use ``--yes`` to
-skip it. The server then commands the agent into ``maintenance``: the agent
+Before marking the agent, the CLI shows whether a Jira ticket will be opened
+and in which Jira space, then asks for confirmation; use ``--yes`` to skip
+this. The server then commands the agent into ``maintenance``: the agent
 stops taking new jobs, and a job that is already running completes first. If
 the server has Jira configured and the agent has a Jira space, a Jira ticket is
 opened with your description and the agent's recent provision failures. The
