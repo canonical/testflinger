@@ -32,7 +32,7 @@ RUN PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install uv
 
 RUN adduser -u 1000 --disabled-password ubuntu || /bin/true
 RUN echo "ubuntu ALL=(root) NOPASSWD:ALL" > /etc/sudoers.d/ubuntu && \
-    echo 'Defaults:ubuntu env_keep += "http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY"' >> /etc/sudoers.d/ubuntu && \
+    echo 'Defaults:ubuntu env_keep += "http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY UV_BREAK_SYSTEM_PACKAGES PIP_BREAK_SYSTEM_PACKAGES"' >> /etc/sudoers.d/ubuntu && \
     chmod 0440 /etc/sudoers.d/ubuntu
 #Avoid sudo rlimit error
 RUN echo "Set disable_coredump false" >> /etc/sudo.conf
@@ -51,7 +51,7 @@ WORKDIR /home/ubuntu
 
 # Install certification-lab-ci-tools via its installer using --skip-device.
 # The installer stays in the home directory so it can be re-run later
-ARG TOOLS_REF="main"
+ARG TOOLS_REF="v0.1.0"
 ARG TOOLS_URL="https://raw.githubusercontent.com/canonical/certification-lab-ci-tools"
 ENV TOOLS_PATH="/home/ubuntu/tools"
 ADD --chown=ubuntu:ubuntu --chmod=0755 \
@@ -62,11 +62,13 @@ RUN bash install_tools.sh ${TOOLS_PATH} --branch ${TOOLS_REF} \
     sudo rm -rf /var/lib/apt/lists/*
 LABEL com.canonical.testflinger.tools-ref="${TOOLS_REF}"
 
-# Append scriptlets and ~/.local/bin to PATH
-ENV PATH="${PATH}:${TOOLS_PATH}/scriptlets:${TOOLS_PATH}/scriptlets/sru-helpers:/home/ubuntu/.local/bin"
-# Used by the `prepare-dut` toolbox CLI to locate the bundled scriptlets
-ENV SCRIPTLETS_PATH="${TOOLS_PATH}/scriptlets"
-# Used by the `_run` scriptlet to locate scriptlets on the device
-ENV TOOLS_PATH_DEVICE=".scriptlets"
+# Add scriptlets and local bin to PATH for the ubuntu user
+ENV PATH="${PATH}:${TOOLS_PATH}/scriptlets:${TOOLS_PATH}/scriptlets/sru-helpers:/home/ubuntu/.local/bin" \
+    SCRIPTLETS_PATH="${TOOLS_PATH}/scriptlets" \
+    TOOLS_PATH_DEVICE=".scriptlets"
+# Allow `tf-test` to install packages in system
+# TODO: evaluate if `pip` based installation should be deprecated in favor of only uv venv
+ENV UV_BREAK_SYSTEM_PACKAGES=true \
+    PIP_BREAK_SYSTEM_PACKAGES=true
 
 CMD [ "/bin/bash" ]
