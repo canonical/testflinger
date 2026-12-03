@@ -13,23 +13,29 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
+[doc('Show usage and list the available recipes.')]
+help:
+    @echo '{{ BOLD }}Testflinger Integration Tests{{ NORMAL }}'
+    @echo
+    @echo 'Run from this directory with {{ CYAN }}just test{{ NORMAL }}, or use {{ CYAN }}just RECIPE{{ NORMAL }}.'
+    @echo 'For recipe details, run {{ CYAN }}just --usage RECIPE{{ NORMAL }}.'
+    @echo
+    @echo '{{ BOLD }}Options{{ NORMAL }}'
+    @echo '  {{ CYAN }}TESTFLINGER_SERVER{{ NORMAL }}  Server URL (default: http://localhost:5000)'
+    @echo '  {{ CYAN }}TEST_AGENT_NAME{{ NORMAL }}     Agent name (default: test_agent)'
+    @echo
+    @echo '{{ BOLD }}Examples{{ NORMAL }}'
+    @echo '  just test'
+    @echo '  TEST_AGENT_NAME=test_agent_v2 just test'
+    @echo '  TESTFLINGER_SERVER=localhost:5000 just test'
+    @echo '  TESTFLINGER_SERVER=localhost:5000 TEST_AGENT_NAME=test_agent_v2 just test'
+    @echo
+    @echo '{{ BOLD }}Available recipes{{ NORMAL }}'
+    @just --list --unsorted
 
 [doc('Run integration tests against a running server and agent.')]
 [group('test')]
 test:
-    @echo "Integration Test Runner (v2 API)"
-    @echo "=============================="
-    @echo ""
-    @echo "Requirements:"
-    @echo "  - Running server (default: http://localhost:5000)"
-    @echo "  - Running agent (e.g., agent_v2)"
-    @echo ""
-    @echo "Environment variables:"
-    @echo "  TESTFLINGER_SERVER - Server URL (default: http://localhost:5000)"
-    @echo ""
-    @echo "Example:"
-    @echo "  TESTFLINGER_SERVER=http://192.168.4.201:5000 just test"
-    @echo ""
     cd ../cli && uv run pytest -xvs ../integration/test/
 
 [doc('Run tests with verbose logging.')]
