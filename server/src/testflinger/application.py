@@ -42,7 +42,7 @@ try:
 except ImportError:
     pass
 
-VANILLA_FRAMEWORK_VERSION = "4.59.0"  # renovate: vanilla-framework-latest
+VANILLA_FRAMEWORK_VERSION = "4.62.2"  # renovate: vanilla-framework-latest
 MAX_BODY_SIZE = 500  # MB
 
 
