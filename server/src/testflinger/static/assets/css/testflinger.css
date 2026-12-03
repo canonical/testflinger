@@ -203,6 +203,7 @@ body.is-dark .p-icon--edit,
 .job-state-chip.p-chip { background-color: #d9d9d9; }
 .job-state-chip .p-chip__lead { font-size: 0.6875rem; }
 .job-state-chip .p-chip__value { font-size: 0.625rem; }
+.job-state-column { width: 130pt; white-space: nowrap; }
 
 /* Heading row with a trailing action button (e.g. copy job YAML) */
 .section-heading-bar {
