@@ -118,4 +118,18 @@ class ControlHostOem(ControlHostConnector):
             ) from e
 
     def _post_run_actions(self, args):
-        pass
+        """Give the test host key-based access to the installed DUT.
+
+        The stock autoinstall configuration only carries the control
+        host's own key, so the agent's key is copied over once the
+        system is up. Other ISO types are left untouched.
+        """
+        provision_data = self.job_data.get("provision_data", {})
+        if provision_data.get("control_host_iso_type") != "stock":
+            return
+
+        test_data = self.job_data.get("test_data") or {}
+        self._copy_ssh_id(
+            test_data.get("test_username", "ubuntu"),
+            test_data.get("test_password", "insecure"),
+        )
