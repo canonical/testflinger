@@ -291,6 +291,31 @@ def test_job_not_found(testapp):
     assert response.status_code == 404
 
 
+def test_jobs_view_links_assigned_agent(mongo_app):
+    """The jobs table links to the agent assigned to each job."""
+    app, mongo = mongo_app
+    mongo.jobs.insert_one(
+        {
+            "job_id": "job-1",
+            "submitted_by": "client-A",
+            "job_data": {"job_queue": "test"},
+            "result_data": {
+                "job_state": "running",
+                "agent_id": "agent-1",
+            },
+            "created_at": datetime.now(timezone.utc),
+        }
+    )
+
+    response = app.get("/jobs")
+    assert response.status_code == HTTPStatus.OK
+    html = response.get_data(as_text=True)
+    assert ">Agent</button>" in html
+    assert 'href="/agents/agent-1"' in html
+    assert 'class="job-state-column"' in html
+    assert ">running</span>" in html
+
+
 def test_job_results_mongo_logs(testapp):
     """Test that the job_detail view formats logs from MongoDB correctly."""
     mongo = mongomock.MongoClient()
