@@ -11,12 +11,12 @@
                 flex-wrap: wrap;
                 gap: 0 1rem">
       <h1 class="p-heading--3">Agent Detail - {{ agent.name }}</h1>
-      {% if can_mark_broken %}
-        <button class="p-button--negative u-no-margin--bottom"
-                aria-controls="broken-modal"
-                aria-haspopup="dialog">Mark as Broken</button>
-      {% endif %}
     </div>
+    {% if can_mark_broken %}
+    <button class="p-button u-no-margin--bottom"
+    aria-controls="broken-modal"
+    aria-haspopup="dialog">Mark as Broken</button>
+    {% endif %}
   </div>
   <div class="p-divider">
     <div class="col-8 col-medium-3 p-divider__block">
