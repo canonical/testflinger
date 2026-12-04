@@ -1,5 +1,7 @@
-# Packages that need a Rust toolchain to build from source for which architectures do not
-# have prebuilt wheels. Build the wheels in the wheel-builder stage of the Dockerfile so 
-# the final image doesn't ship Rust.
+# Packages without prebuilt wheels on all supported architectures; building
+# them from source needs a Rust toolchain (cryptography, bcrypt) or a C
+# toolchain (pynacl, required by paramiko). Build the wheels in the
+# wheel-builder stage of the Dockerfile so the final image ships neither.
 cryptography~=50.0
 bcrypt~=5.0
+pynacl~=1.6
