@@ -104,3 +104,19 @@ until all required parameters are properly set.
 For additional information on these configuration options, please see :doc:`../../reference/juju-oidc-config`.
 
 For more information on OIDC requirements, please refer to :doc:`../../explanation/oidc-auth`.
+
+Configure the provision failure limit
+-------------------------------------
+
+The server commands an agent into ``maintenance`` after a number of
+consecutive provision failures, and opens a Jira ticket if the agent has a
+``jira_space`` configured. To change this limit (default 10), run:
+
+.. code-block:: shell
+
+  $ juju config testflinger-k8s max_provision_failures=5
+
+The value must be an integer. Set it to ``0`` to disable the limit.
+
+For more information on how agents are put into maintenance, please refer to
+:doc:`../../explanation/agents`.

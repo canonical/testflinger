@@ -15,7 +15,7 @@ Read the top-level `.kb/agents.md` file before continuing below.
 - `src/testflinger/jira/` - Jira integration: REST client and ticket helpers; on agent self-maintenance via v2 agent data, maintenance is commanded and a single ticket is created in the background in the agent's `jira_space` (claimed via the agent's `jira_ticket` field, cleared only when it is back online) (credentials from `JIRA_BASE_URL`, `JIRA_USER_EMAIL`, `JIRA_TOKEN`)
 - `tests/` - Unit tests
 - `schemas/` - OpenAPI specification
-- `charm/` - Kubernetes charm for production deployment
+- `charm/` - Kubernetes charm for production deployment; see `charm/charmcraft.yaml` for its config options
 - `terraform/` - Infrastructure-as-code for deployment
 - `devel/` - Local development helpers (sample data, SSO test config)
 - `scripts/` - Utility scripts
