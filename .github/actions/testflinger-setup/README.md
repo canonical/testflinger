@@ -13,9 +13,10 @@ This action verifies connectivity to the Testflinger server and installs the req
 
 ### Inputs
 
-| Key      | Description                    | Required | Default                     |
-| -------- | ------------------------------ | -------- | --------------------------- |
-| `server` | The Testflinger server to use. |          | `testflinger.canonical.com` |
+| Key       | Description                                                                                                                | Required | Default                     |
+| --------- | -------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------- |
+| `server`  | The Testflinger server to use.                                                                                             |          | `testflinger.canonical.com` |
+| `retries` | Number of times to retry the server ping on failure, with exponential backoff between attempts capped at two minutes.      |          | `0`                         |
 
 ### Outputs
 
