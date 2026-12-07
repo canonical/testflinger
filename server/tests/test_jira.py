@@ -73,12 +73,13 @@ def test_create_issue(client, requests_mock):
     """Issues are created with an ADF description and return their key."""
     requests_mock.post(ISSUE_URL, json={"key": "TESTOPS-1"}, status_code=201)
     key = client.create_issue(
-        "TESTOPS", "title", "line1\nline2", "Task", labels=["a"]
+        "TESTOPS", "title", "line1\nline2", "Lab Support Request", labels=["a"]
     )
     assert key == "TESTOPS-1"
     fields = requests_mock.last_request.body
     assert b'"key": "TESTOPS"' in fields
     assert b'"labels": ["a"]' in fields
+    assert b'"issuetype": {"name": "Lab Support Request"}' in fields
     assert fields.count(b'"type": "paragraph"') == 2
 
 
@@ -100,7 +101,7 @@ def test_create_issue_error(client, requests_mock):
         status_code=400,
     )
     with pytest.raises(JiraRequestError, match="project: invalid") as exc:
-        client.create_issue("BAD", "title", "desc", "Task")
+        client.create_issue("BAD", "title", "desc", "Lab Support Request")
     assert exc.value.status == 400
 
 
@@ -111,7 +112,7 @@ def test_create_issue_unexpected_error_body(client, requests_mock, body):
     """Error bodies that aren't Jira's usual object still give a JiraError."""
     requests_mock.post(ISSUE_URL, json=body, status_code=502)
     with pytest.raises(JiraRequestError) as exc:
-        client.create_issue("TESTOPS", "title", "desc", "Task")
+        client.create_issue("TESTOPS", "title", "desc", "Lab Support Request")
     assert exc.value.status == 502
 
 
@@ -122,7 +123,7 @@ def test_create_issue_malformed_success(client, requests_mock, kwargs):
     """A success response without an issue key gives a JiraRequestError."""
     requests_mock.post(ISSUE_URL, status_code=201, **kwargs)
     with pytest.raises(JiraRequestError, match="Unexpected") as exc:
-        client.create_issue("TESTOPS", "title", "desc", "Task")
+        client.create_issue("TESTOPS", "title", "desc", "Lab Support Request")
     assert exc.value.status == 201
 
 
@@ -130,7 +131,7 @@ def test_create_issue_connection_error(client, requests_mock):
     """Connection failures are wrapped in a JiraRequestError."""
     requests_mock.post(ISSUE_URL, exc=requests.ConnectionError("down"))
     with pytest.raises(JiraRequestError):
-        client.create_issue("TESTOPS", "title", "desc", "Task")
+        client.create_issue("TESTOPS", "title", "desc", "Lab Support Request")
 
 
 def test_get_agent_space_key():
@@ -161,7 +162,7 @@ def test_create_agent_ticket():
         space_key="TESTOPS",
         summary="title",
         description="desc",
-        issue_type="Task",
+        issue_type="Lab Support Request",
         labels=None,
     )
 
