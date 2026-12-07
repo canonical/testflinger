@@ -31,7 +31,7 @@ from testflinger.job_yaml import build_job_yaml
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_ISSUE_TYPE = "General Task"
+DEFAULT_ISSUE_TYPE = "Lab Support Request"
 SERVER_CLIENT_ID = "testflinger-server"
 JOB_DEFINITION_FILENAME = "job_definition.yaml"
 PROVISION_OUTPUT_FILENAME = "provision-output.log"
