@@ -309,6 +309,12 @@ rst_epilog = """
 #     'man{section}/{page}.{section}.html'
 
 
+# Strip prompts from copied code blocks
+copybutton_prompt_text = r"> |\$ "
+copybutton_prompt_is_regexp = True
+copybutton_here_doc_delimiter = "EOF"
+copybutton_line_continuation_character = "\\"
+
 # Specifies a reST snippet to be prepended to each .rst file
 # This defines a :center: role that centers table cell content.
 # This defines a :h2: role that styles content for use with PDF generation.
