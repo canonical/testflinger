@@ -66,3 +66,31 @@ clean:
 [group('test')]
 fix: format
     @echo 'All done!'
+
+[doc('Start a device connector agent (fake_connector runs on the host; other connectors run in `dev`).')]
+[group('deploy')]
+start connector='fake_connector' agent_name='' server_url='http://localhost:5000':
+    #!/usr/bin/env bash
+    set -uxo pipefail
+    runtime_dir="devel/.testflinger"
+    
+    # Use provided agent_name, or derive it from connector if not provided
+    name="{{ agent_name }}"
+    if [ -z "$name" ]; then
+        name="{{connector}}"
+    fi
+    
+    config="$runtime_dir/${name}-agent.conf"
+    token="$runtime_dir/refresh-token"
+    install -D -m 600 "devel/{{connector}}-agent.conf" "$config"
+    
+    # Update agent configuration with the provided name and connector
+    python3 devel/update_config.py "{{connector}}" "$name" "{{server_url}}" "$config"
+    
+    echo "Starting a while loop to run the agent. Use Ctrl-C TWICE to exit!"
+    while :; do
+        uv run python devel/refresh-token-getter.py "{{server_url}}" "$token" || true
+        uv run --group test testflinger-agent -c "$config" --token-file "$token" || true
+        echo "Agent process ended, sleeping for 3 seconds."
+        sleep 3
+    done
