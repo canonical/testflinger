@@ -36,12 +36,6 @@ from testflinger.owasp import OWASPLogger
 from testflinger.providers import ISODatetimeProvider
 from testflinger.views import views
 
-try:
-    import sentry_sdk
-    from sentry_sdk.integrations.flask import FlaskIntegration
-except ImportError:
-    pass
-
 VANILLA_FRAMEWORK_VERSION = "4.59.0"  # renovate: vanilla-framework-latest
 MAX_BODY_SIZE = 500  # MB
 
@@ -82,12 +76,6 @@ def create_flask_app(config=None, secrets_store=None):
 
     # Attempt to register app with OIDC
     tf_app.oauth = app_register_oidc(tf_app=tf_app)
-
-    sentry_dsn = tf_app.config.get("SENTRY_DSN")
-    if sentry_dsn and "sentry_sdk" in globals():
-        sentry_sdk.init(  # pylint: disable=abstract-class-instantiated
-            dsn=sentry_dsn, integrations=[FlaskIntegration()]
-        )
 
     metrics.group_by = "endpoint"
     metrics.init_app(tf_app)
