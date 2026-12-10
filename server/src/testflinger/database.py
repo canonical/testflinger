@@ -1489,22 +1489,22 @@ def upsert_agent_document(
     #  - Otherwise, retain any pending commanded mode for next cycle.
 
     # Agent adopted the commanded mode; clear the command
-    if (
+    acknowledged = (
         reported_mode
         and commanded_mode
         and reported_mode == commanded_mode
         and commanded_mode != AgentMode.RESTART.value
-    ):
-        unset.append("commanded_mode")
+    )
 
     # Agent is restarting; preserve restoration target, favor exiting command
     # if the command has not yet been ack'ed.
+    restore_target = None
     if (
         reported_mode == AgentMode.RESTART.value
         and current_mode
         and commanded_mode in (None, AgentMode.RESTART.value)
     ):
-        data["commanded_mode"] = {
+        restore_target = {
             "value": current_mode,
             "changed_at": updated_at,
             "changed_by": changed_by,
@@ -1586,6 +1586,25 @@ def upsert_agent_document(
         mongo.db.agents.update_one(
             {"name": agent_name},
             {"$unset": dict.fromkeys(unset, "")},
+        )
+
+    # The commanded mode may have changed since it was read, e.g. an agent
+    # marked as broken, so only touch it if it is still the one read.
+    if acknowledged:
+        mongo.db.agents.update_one(
+            {"name": agent_name, "commanded_mode.value": commanded_mode},
+            {"$unset": {"commanded_mode": ""}},
+        )
+    if restore_target:
+        mongo.db.agents.update_one(
+            {
+                "name": agent_name,
+                "$or": [
+                    {"commanded_mode": {"$exists": False}},
+                    {"commanded_mode.value": AgentMode.RESTART.value},
+                ],
+            },
+            {"$set": {"commanded_mode": restore_target}},
         )
 
     # Handle log separately using dict-based $push (not pipeline-compatible)

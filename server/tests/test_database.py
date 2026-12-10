@@ -660,6 +660,53 @@ def test_agent_acks_commanded_mode(mock_mongo):
     assert "commanded_mode" not in record or unset_list == ["commanded_mode"]
 
 
+@pytest.mark.parametrize(
+    ("commanded_mode", "reported_mode"),
+    [({"value": "online"}, "online"), (None, "restart")],
+)
+@patch("testflinger.database.mongo", new_callable=mongomock.MongoClient)
+def test_agent_report_keeps_command_issued_after_read(
+    mock_mongo, commanded_mode, reported_mode
+):
+    """A command issued while the agent report is stored is not lost.
+
+    Scenario:
+    1. The report reads the agent, with no command or one it acknowledges
+    2. The agent is marked as broken before the report is written
+    3. The maintenance command must survive the report
+    """
+    timestamp = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+    agent = {"name": "agent1", "mode": {"value": "online"}}
+    if commanded_mode:
+        agent["commanded_mode"] = commanded_mode
+    agents = mock_mongo.db.agents
+    agents.insert_one(agent)
+    find_one = agents.find_one
+    reads = []
+
+    def find_then_mark_broken(*args, **kwargs):
+        record = find_one(*args, **kwargs)
+        reads.append(record)
+        # The first read upgrades v1 data; the second is the snapshot
+        if len(reads) == 2:
+            agents.update_one(
+                {"name": "agent1"},
+                {"$set": {"commanded_mode": {"value": "maintenance"}}},
+            )
+        return record
+
+    with patch.object(agents, "find_one", side_effect=find_then_mark_broken):
+        upsert_agent_document(
+            "agent1",
+            {"mode": {"value": reported_mode}, "updated_at": timestamp},
+            [],
+            changed_by="agent1",
+        )
+
+    record = agents.find_one({"name": "agent1"})
+    assert record["commanded_mode"]["value"] == "maintenance"
+
+
 @patch("testflinger.database.mongo", new_callable=mongomock.MongoClient)
 def test_agent_restart_without_current_mode_does_not_set_commanded_mode(
     mock_mongo,
