@@ -191,6 +191,21 @@ def _is_logged_in() -> bool:
     return current_app.oauth is not None and bool(session.get("user_sub"))
 
 
+def _can_mark_broken() -> bool:
+    """Return True if the session user may mark agents as broken.
+
+    Like the API, this requires the admin, manager or contributor role.
+    """
+    if not _is_logged_in():
+        return False
+    perms = database.get_client_permissions_by_sub(session["user_sub"])
+    return perms.get("role") in (
+        ServerRoles.ADMIN,
+        ServerRoles.MANAGER,
+        ServerRoles.CONTRIBUTOR,
+    )
+
+
 def _csrf_valid() -> bool:
     """Return True if the submitted form carries the session CSRF token."""
     submitted_token = request.form.get("csrf_token", "")
@@ -329,7 +344,7 @@ def agent_detail(agent_id):
         # Avoid division by zero
         agent_info["provision_success_rate"] = 0
 
-    can_mark_broken = _is_logged_in() and not tickets.in_maintenance(
+    can_mark_broken = _can_mark_broken() and not tickets.in_maintenance(
         agent_info
     )
     failures, failures_total, failures_truncated = (
@@ -367,6 +382,8 @@ def agent_mark_broken(agent_id):
             render_template("401_unauthorized.html"),
             HTTPStatus.UNAUTHORIZED,
         )
+    if not _can_mark_broken():
+        return make_response("Forbidden", HTTPStatus.FORBIDDEN)
     if not _csrf_valid():
         return make_response("Invalid CSRF token", HTTPStatus.BAD_REQUEST)
 
