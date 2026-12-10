@@ -1698,7 +1698,10 @@ def _make_oidc_user_client(oidc_app):
 
 
 def _insert_broken_agent(mongo_client, **fields):
-    """Insert an online agent that can be marked broken."""
+    """Insert an online agent that can be marked broken.
+
+    Also register the session user as a contributor, as OIDC login does.
+    """
     now = datetime.now(timezone.utc)
     mongo_client.db.agents.insert_one(
         {
@@ -1707,6 +1710,13 @@ def _insert_broken_agent(mongo_client, **fields):
             "mode": {"value": "online", "changed_at": now},
             "updated_at": now,
             **fields,
+        }
+    )
+    mongo_client.db.client_permissions.insert_one(
+        {
+            "sub": "user-sub",
+            "client_id": "user@example.com",
+            "role": "contributor",
         }
     )
 
@@ -1740,7 +1750,7 @@ def _patch_provision_log():
 
 
 def test_agent_mark_broken_commands_maintenance_and_opens_ticket(oidc_app):
-    """Any logged-in user can mark an agent broken, opening a ticket."""
+    """A logged-in contributor can mark an agent broken, opening a ticket."""
     client = _make_oidc_user_client(oidc_app)
     mongo_client = mongomock.MongoClient()
     _insert_broken_agent(mongo_client)
@@ -1954,7 +1964,7 @@ def test_agent_mark_broken_forbidden_without_oidc(testapp):
 
 
 def test_agent_detail_shows_mark_broken_for_logged_in_users(oidc_app):
-    """Logged-in users get the button and the dialog lists failures."""
+    """Logged-in contributors get the button and the dialog lists failures."""
     client = _make_oidc_user_client(oidc_app)
     mongo_client = mongomock.MongoClient()
     _insert_broken_agent(mongo_client)
@@ -2145,6 +2155,32 @@ def test_agent_detail_hides_mark_broken_without_login(testapp):
             page = client.get("/agents/agent1").get_data(as_text=True)
 
     assert "Mark as Broken" not in page
+
+
+@pytest.mark.parametrize("role", ["agent", "orchestrator"])
+def test_mark_broken_requires_role(oidc_app, role):
+    """Like the API, the UI needs the admin, manager or contributor role."""
+    client = _make_oidc_user_client(oidc_app)
+    mongo_client = mongomock.MongoClient()
+    _insert_broken_agent(mongo_client)
+    mongo_client.db.client_permissions.update_one(
+        {"sub": "user-sub"}, {"$set": {"role": role}}
+    )
+
+    with (
+        patch("testflinger.database.mongo", mongo_client),
+        _patch_provision_log(),
+    ):
+        page = client.get("/agents/agent1").get_data(as_text=True)
+        response = client.post(
+            "/agents/agent1/broken",
+            data={"description": "dead", "csrf_token": "test-csrf-token"},
+        )
+
+    assert "Mark as Broken" not in page
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    record = mongo_client.db.agents.find_one({"name": "agent1"})
+    assert "commanded_mode" not in record
 
 
 MAINTENANCE_FIELDS = [
