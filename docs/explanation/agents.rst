@@ -66,8 +66,9 @@ To manage a running agent a Testflinger administrative user can communicate with
 the Testflinger server to tell the Agent to go ``offline``, ``online``, or into
 ``maintenance`` mode. See :ref:`howto-manage-agent`
 
-Any logged-in user can also report a broken agent with the **Mark as Broken**
-button on its page in the web UI. The button is hidden while the agent is in,
+A user logged in to the web UI with the ``admin``, ``manager`` or
+``contributor`` role can also report a broken agent with the
+**Mark as Broken** button on its page. The button is hidden while the agent is in,
 or has been commanded into, ``maintenance``. The dialog lists up to the 10 most
 recent provision failures from the last 7 days and asks for a description of
 the issue. On submit, the server commands the agent into ``maintenance``: it
@@ -78,10 +79,11 @@ the listed failures. An administrator brings the agent back by setting it to
 ``online`` with **Change Agent Mode** on the same page.
 
 The same report can be made from the command line with
-``testflinger-cli mark-broken <agent> --description "..."`` (see
+``testflinger-cli mark-broken <agent_name> --description "..."`` (see
 :doc:`../how-to/mark-agent-broken`), or through the
-``POST /v2/agents/<agent_name>/broken`` API endpoint, by any user logged in to
-the CLI with an administrator, manager or contributor role.
+``POST /v2/agents/<agent_name>/broken`` API endpoint, which requires the same
+roles (see :ref:`api-roles`). If the server does not use OIDC
+authentication, callers without credentials are treated as contributors.
 ``GET /v2/agents/<agent_name>/broken`` shows what such a report would do in
 Jira without changing anything.
 
