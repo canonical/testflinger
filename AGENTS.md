@@ -1,45 +1,13 @@
-# Preface
+# Knowledge Base
 
-Testflinger is Canonical's distributed test orchestration and lab automation system, structured as a Python monorepo. This file is the top-level index; consult it when navigating the repository or deciding where a change belongs.
-Read the top-level `.kb/agents.md` file before continuing below.
+IMPORTANT: Read the `.kb/agents.md` file.
 
-
-# Overview
-
-Testflinger manages time-shared access to a pool of target machines: clients submit jobs to a server-side queue, and per-machine agents pick up and execute those jobs, provisioning and testing devices through device-specific connectors.
-
-# Important
-
-- Keep deltas concise and limit unnecessary changes to improve the ability to review the changes.
-- Keep lines under 79 characters.
-- All code changes should be supported by Python 3.10.
-
-# Architecture
-
-See `.kb/architecture.md` for the client-server, job-queue design and how the server, agents, device connectors, CLI, and common library relate.
-
-
-# Directory
-
-- `agent/` - Per-machine test agent daemon
-- `cli/` - Command-line client for job submission and status
-- `common/` - Shared enums and utilities library
-- `device-connectors/` - Device provisioning and test execution connectors
-- `docs/` - Sphinx documentation site
-- `.github/` - GitHub Actions and CI workflows
-- `.workshop/` - Optional isolated local development environment
-- `server/` - Flask REST API and web UI; job queue backend
-- `justfile` - Root task runner entry point; delegates to per-component justfiles
-
-
-# Documents
-
-- `.kb/agents.md` - General rules for the knowledge base reading and writing
-- `.kb/architecture.md` - How the server, agents, device connectors, CLI, and common library fit together
-- `.kb/testing.md` - Cross-component developer workflow: `uv`, `just` recipes, and pre-commit setup
-- `agent/AGENTS.md` - Agent daemon navigation
-- `cli/AGENTS.md` - CLI navigation
-- `common/AGENTS.md` - Shared-library navigation
-- `device-connectors/AGENTS.md` - Device-connector navigation
-- `docs/AGENTS.md` - Documentation-site navigation
-- `server/AGENTS.md` - Server navigation
+- [.kb/agents.md](.kb/agents.md) - Structure and rules of the knowledge base. You MUST read this file.
+- [.kb/development-workflow.md](.kb/development-workflow.md) - Monorepo development and check entry points.
+- [.kb/testflinger-architecture.md](.kb/testflinger-architecture.md) - Job flow and component boundaries.
+- [agent/.kb/agent-runtime.md](agent/.kb/agent-runtime.md) - Agent runtime code and deployment pointers.
+- [cli/.kb/cli-client.md](cli/.kb/cli-client.md) - CLI code and mirrored enum constraint.
+- [common/.kb/shared-types.md](common/.kb/shared-types.md) - Shared library and CLI enum synchronization.
+- [device-connectors/.kb/connector-layout.md](device-connectors/.kb/connector-layout.md) - Connector implementation and usage pointers.
+- [docs/.kb/documentation-site.md](docs/.kb/documentation-site.md) - Documentation layout and build guide.
+- [server/.kb/server-api.md](server/.kb/server-api.md) - Server code and generated API artifacts.
