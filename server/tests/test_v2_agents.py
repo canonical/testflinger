@@ -1247,18 +1247,24 @@ def test_mark_broken_commands_maintenance_and_opens_ticket(
 
 
 @pytest.mark.parametrize("key", ["TESTOPS-7", None])
-def test_mark_broken_with_existing_ticket(mongo_app, ticket_mock, key):
-    """An agent with a ticket gets no new one; its key is returned."""
+@pytest.mark.parametrize(
+    ("space", "configured"),
+    [("TESTOPS", True), (None, True), ("TESTOPS", False)],
+)
+def test_mark_broken_with_existing_ticket(
+    mongo_app, ticket_mock, key, space, configured
+):
+    """An agent with a ticket gets no new one; its key is returned.
+
+    The existing ticket is reported even if Jira can no longer be used.
+    """
     app, mongo = mongo_app
     mongo.agents.insert_one(
-        {
-            "name": "agent1",
-            "jira_space": "TESTOPS",
-            "jira_ticket": {"key": key},
-        }
+        {"name": "agent1", "jira_space": space, "jira_ticket": {"key": key}}
     )
 
-    output = _mark_broken(app)
+    with patch.object(tickets, "is_configured", return_value=configured):
+        output = _mark_broken(app)
 
     assert output.status_code == HTTPStatus.OK
     assert output.json["jira"] == "existing"
@@ -1433,6 +1439,13 @@ def test_mark_broken_rejects_agent_credentials(mongo_app, agent_auth_header):
         ),
         ({}, True, "no_space", None),
         ({"jira_space": "TESTOPS"}, False, "not_configured", None),
+        ({"jira_ticket": {"key": "TESTOPS-7"}}, True, "existing", "TESTOPS-7"),
+        (
+            {"jira_space": "TESTOPS", "jira_ticket": {"key": "TESTOPS-7"}},
+            False,
+            "existing",
+            "TESTOPS-7",
+        ),
     ],
 )
 def test_mark_broken_preview(

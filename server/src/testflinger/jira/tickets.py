@@ -596,12 +596,15 @@ def mark_agent_broken(
         agent,
     ):
         return BrokenJiraOutcome.CREATED, None
+    # An existing ticket is reported even if Jira is no longer usable
+    if agent.get("jira_ticket"):
+        return BrokenJiraOutcome.EXISTING, agent["jira_ticket"].get("key")
     if not agent.get("jira_space"):
         return BrokenJiraOutcome.NO_SPACE, None
     if not is_configured():
         return BrokenJiraOutcome.NOT_CONFIGURED, None
-    ticket_key = (agent.get("jira_ticket") or {}).get("key")
-    return BrokenJiraOutcome.EXISTING, ticket_key
+    # Another request claimed the ticket after the agent was read
+    return BrokenJiraOutcome.EXISTING, None
 
 
 def broken_jira_preview(
@@ -613,10 +616,10 @@ def broken_jira_preview(
     :return: The expected outcome, and the key of the agent's existing
         ticket, if any.
     """
+    if agent.get("jira_ticket"):
+        return BrokenJiraOutcome.EXISTING, agent["jira_ticket"].get("key")
     if not agent.get("jira_space"):
         return BrokenJiraOutcome.NO_SPACE, None
     if not is_configured():
         return BrokenJiraOutcome.NOT_CONFIGURED, None
-    if agent.get("jira_ticket"):
-        return BrokenJiraOutcome.EXISTING, agent["jira_ticket"].get("key")
     return BrokenJiraOutcome.CREATED, None
