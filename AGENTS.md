@@ -4,6 +4,7 @@ IMPORTANT: Read the `.kb/agents.md` file.
 
 - [.kb/agents.md](.kb/agents.md) - Structure and rules of the knowledge base. You MUST read this file.
 - [.kb/development-workflow.md](.kb/development-workflow.md) - Monorepo development and check entry points.
+- [.kb/pr-review.md](.kb/pr-review.md) - Automated PR review focus and documentation checks.
 - [.kb/testflinger-architecture.md](.kb/testflinger-architecture.md) - Job flow and component boundaries.
 - [agent/.kb/agent-runtime.md](agent/.kb/agent-runtime.md) - Agent runtime code and deployment pointers.
 - [cli/.kb/cli-client.md](cli/.kb/cli-client.md) - CLI code and mirrored enum constraint.
