@@ -2122,7 +2122,7 @@ class TestflingerCli:
             sys.exit(
                 f"Error marking agent as broken: [{exc.status}] {exc.msg}"
             )
-        except (IOError, ValueError) as exc:
+        except (IOError, ValueError, NetworkError) as exc:
             # Network errors, or JSONDecodeError on a bad response
             sys.exit(f"Error marking agent as broken: {exc}")
 

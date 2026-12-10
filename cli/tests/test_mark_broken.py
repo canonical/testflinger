@@ -173,6 +173,22 @@ def test_mark_broken_preview_connection_error(
     assert str(exc_info.value) == "Error marking agent as broken: refused"
 
 
+def test_mark_broken_post_connection_error(auth_fixture, requests_mock):
+    """Test a network error on the POST exits with the command's prefix."""
+    auth_fixture(ServerRoles.CONTRIBUTOR)
+    requests_mock.post(
+        BROKEN_URL, exc=requests.exceptions.ConnectionError("refused")
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        run_mark_broken("-d", "broken", "--yes")
+
+    assert str(exc_info.value) == (
+        "Error marking agent as broken: "
+        "Unable to communicate with specified server."
+    )
+
+
 def test_mark_broken_requires_authentication(requests_mock):
     """Test the command exits when no credentials are available."""
     # OIDC not enabled on this server
