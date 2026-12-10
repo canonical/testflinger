@@ -318,6 +318,16 @@ def open_maintenance_ticket(
             comment,
             changed_by=changed_by,
         )
+    return _start_ticket(agent_name, summary, report, agent)
+
+
+def _start_ticket(
+    agent_name: str, summary: str, report: MaintenanceReport, agent: dict
+) -> bool:
+    """Start creating a Jira ticket for an agent commanded into maintenance.
+
+    :return: True if a new ticket is being created.
+    """
     if not agent.get("jira_space"):
         logger.warning(
             "Agent %s has no jira_space, skipping Jira ticket", agent_name
@@ -484,6 +494,10 @@ class AlreadyInMaintenanceError(MarkBrokenError):
     """The agent is already in, or commanded into, maintenance."""
 
 
+class CommandPendingError(MarkBrokenError):
+    """The agent has not yet applied a mode someone else commanded."""
+
+
 def in_maintenance(agent: dict) -> bool:
     """Return True if the agent is, or is commanded into, maintenance."""
     return AgentMode.MAINTENANCE.value in (
@@ -530,6 +544,8 @@ def mark_agent_broken(
         long.
     :raises AlreadyInMaintenanceError: If the agent is already in, or
         commanded into, maintenance.
+    :raises CommandPendingError: If the agent has not yet applied another
+        commanded mode.
     """
     description = description.strip()
     if not description:
@@ -558,12 +574,26 @@ def mark_agent_broken(
         provision_failures_days=BROKEN_FAILURES_DAYS,
         provision_failures_truncated=failures_truncated,
     )
-    if open_maintenance_ticket(
+    # Set atomically so a command issued meanwhile is never overwritten
+    if not database.set_agent_commanded_mode_if_unset(
+        agent_name,
+        AgentMode.MAINTENANCE.value,
+        report.comment,
+        changed_by=reporter,
+    ):
+        if in_maintenance(database.get_agent_info(agent_name) or {}):
+            raise AlreadyInMaintenanceError(
+                f"{agent_name} is already in maintenance."
+            )
+        raise CommandPendingError(
+            f"{agent_name} has a pending command that it has not applied "
+            "yet; try again once it has."
+        )
+    if _start_ticket(
         agent_name,
         f"Agent {agent_name} was marked as broken",
         report,
-        agent=agent,
-        changed_by=reporter,
+        agent,
     ):
         return BrokenJiraOutcome.CREATED, None
     if not agent.get("jira_space"):

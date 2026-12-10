@@ -3683,7 +3683,7 @@
         ]
       },
       "post": {
-        "description": "The agent is commanded into maintenance and, if it has a Jira space and\nJira is configured, a ticket is opened in the background with the\ndescription and the agent's recent provision failures. This is the API\ncounterpart of the \"Mark as Broken\" button of the web UI.\n\nReturns 400 if the stripped description is empty or too long, 404 if\nthe agent does not exist and 409 if it is already in, or commanded\ninto, maintenance.",
+        "description": "The agent is commanded into maintenance and, if it has a Jira space and\nJira is configured, a ticket is opened in the background with the\ndescription and the agent's recent provision failures. This is the API\ncounterpart of the \"Mark as Broken\" button of the web UI.\n\nReturns 400 if the stripped description is empty or too long, 404 if\nthe agent does not exist and 409 if it is already in, or commanded\ninto, maintenance, or has not yet applied another commanded mode.",
         "parameters": [
           {
             "in": "path",
@@ -3742,7 +3742,7 @@
                 }
               }
             },
-            "description": "Agent already in maintenance"
+            "description": "Agent already in maintenance or has a pending command"
           },
           "422": {
             "content": {

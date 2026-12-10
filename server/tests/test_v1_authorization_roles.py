@@ -418,6 +418,13 @@ def do_setup(
             headers=setup_headers,
         )
         assert response.status_code == HTTPStatus.NO_CONTENT
+        # The agent applies the command, so none is pending
+        response = app.post(
+            f"/v2/agents/{agent_name}/data",
+            json={"mode": "online"},
+            headers=get_access_token_header(agent_name, ServerRoles.AGENT),
+        )
+        assert response.status_code == HTTPStatus.OK
         test_data = {"description": "it is broken"}
 
     return endpoint, test_data

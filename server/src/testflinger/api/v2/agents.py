@@ -214,7 +214,7 @@ def agents_patch_commanded_mode(agent_name, json_data):
 @authenticate
 @require_role(ServerRoles.ADMIN, ServerRoles.MANAGER, ServerRoles.CONTRIBUTOR)
 @v2.output(schemas.MarkBrokenPreviewOut)
-@v2.doc(responses={HTTPStatus.NOT_FOUND: "Agent not found"})
+@v2.doc(responses={404: "Agent not found"})
 def agents_mark_broken_preview(agent_name):
     """Preview what marking an agent as broken would do.
 
@@ -245,9 +245,9 @@ def agents_mark_broken_preview(agent_name):
 @v2.output(schemas.MarkBrokenOut)
 @v2.doc(
     responses={
-        HTTPStatus.BAD_REQUEST: "Empty or too long description",
-        HTTPStatus.NOT_FOUND: "Agent not found",
-        HTTPStatus.CONFLICT: "Agent already in maintenance",
+        400: "Empty or too long description",
+        404: "Agent not found",
+        409: "Agent already in maintenance or has a pending command",
     }
 )
 def agents_mark_broken(agent_name, json_data):
@@ -260,7 +260,7 @@ def agents_mark_broken(agent_name, json_data):
 
     Returns 400 if the stripped description is empty or too long, 404 if
     the agent does not exist and 409 if it is already in, or commanded
-    into, maintenance.
+    into, maintenance, or has not yet applied another commanded mode.
     """
     agent = database.get_agent_info(agent_name)
     if not agent:
@@ -274,7 +274,10 @@ def agents_mark_broken(agent_name, json_data):
         )
     except tickets.InvalidDescriptionError as error:
         abort(HTTPStatus.BAD_REQUEST, message=str(error))
-    except tickets.AlreadyInMaintenanceError as error:
+    except (
+        tickets.AlreadyInMaintenanceError,
+        tickets.CommandPendingError,
+    ) as error:
         abort(HTTPStatus.CONFLICT, message=str(error))
 
     return {

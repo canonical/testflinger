@@ -1350,6 +1350,57 @@ def test_mark_broken_rejects_agent_in_maintenance(
     ticket_mock.assert_not_called()
 
 
+@pytest.mark.parametrize("mode", ["offline", "restart"])
+def test_mark_broken_keeps_pending_command(mongo_app, ticket_mock, mode):
+    """A command the agent has not applied yet is never overwritten."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one(
+        {
+            "name": "agent1",
+            "jira_space": "TESTOPS",
+            "mode": {"value": "online"},
+            "commanded_mode": {"value": mode, "changed_by": "admin-id"},
+        }
+    )
+
+    output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.CONFLICT
+    assert output.json["message"] == (
+        "agent1 has a pending command that it has not applied yet; "
+        "try again once it has."
+    )
+    record = mongo.agents.find_one({"name": "agent1"})
+    assert record["commanded_mode"] == {
+        "value": mode,
+        "changed_by": "admin-id",
+    }
+    ticket_mock.assert_not_called()
+
+
+def test_mark_broken_concurrently_is_a_conflict(mongo_app, ticket_mock):
+    """Losing a race to another report says the agent is in maintenance."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one({"name": "agent1", "jira_space": "TESTOPS"})
+
+    def other_report_wins(agent_name, *_args, **_kwargs):
+        mongo.agents.update_one(
+            {"name": agent_name},
+            {"$set": {"commanded_mode": {"value": "maintenance"}}},
+        )
+        return False
+
+    with patch(
+        "testflinger.jira.tickets.database.set_agent_commanded_mode_if_unset",
+        side_effect=other_report_wins,
+    ):
+        output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.CONFLICT
+    assert output.json["message"] == "agent1 is already in maintenance."
+    ticket_mock.assert_not_called()
+
+
 def test_mark_broken_rejects_agent_credentials(mongo_app, agent_auth_header):
     """Agents cannot mark an agent as broken."""
     app, mongo = mongo_app
