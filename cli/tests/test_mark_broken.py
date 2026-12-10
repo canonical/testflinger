@@ -19,6 +19,7 @@ import sys
 from http import HTTPStatus
 
 import pytest
+import requests
 
 import testflinger_cli
 from testflinger_cli.consts import MARK_BROKEN_DESCRIPTION_MAX
@@ -118,7 +119,7 @@ def test_mark_broken_json(auth_fixture, capsys, requests_mock):
         (
             HTTPStatus.NOT_FOUND,
             "Agent not found",
-            f"Agent '{AGENT}' not found.",
+            f"Agent '{AGENT}' does not exist.",
         ),
         (
             HTTPStatus.CONFLICT,
@@ -129,7 +130,14 @@ def test_mark_broken_json(auth_fixture, capsys, requests_mock):
         (
             HTTPStatus.FORBIDDEN,
             "Forbidden",
-            "Error marking agent as broken: [403] Forbidden",
+            "Received 403 error from server with reason: Forbidden\n"
+            "The specified client credentials do not have sufficient "
+            "permissions to mark an agent as broken.",
+        ),
+        (
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+            "Oops",
+            "Error marking agent as broken: [500] Oops",
         ),
     ],
 )
@@ -146,6 +154,39 @@ def test_mark_broken_http_error(
         run_mark_broken("-d", "broken", "--yes")
 
     assert str(exc_info.value) == expected
+
+
+def test_mark_broken_preview_connection_error(
+    auth_fixture, monkeypatch, requests_mock
+):
+    """Test a network error on the preview exits without a traceback."""
+    auth_fixture(ServerRoles.CONTRIBUTOR)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("testflinger_cli.client.time.sleep", lambda _: None)
+    requests_mock.get(
+        BROKEN_URL, exc=requests.exceptions.ConnectionError("refused")
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        run_mark_broken("-d", "broken")
+
+    assert str(exc_info.value) == "Error marking agent as broken: refused"
+
+
+def test_mark_broken_requires_authentication(requests_mock):
+    """Test the command exits when no credentials are available."""
+    # OIDC not enabled on this server
+    requests_mock.post(
+        f"{URL}/oidc/auth-init", status_code=HTTPStatus.NOT_FOUND
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        run_mark_broken("-d", "broken", "--yes")
+
+    assert "Authentication is required" in str(exc_info.value)
+    assert all(
+        request.url != BROKEN_URL for request in requests_mock.request_history
+    )
 
 
 @pytest.mark.parametrize(
@@ -196,6 +237,41 @@ def test_mark_broken_prompt_declined(auth_fixture, monkeypatch, requests_mock):
     assert not post.called
 
 
+def test_mark_broken_prompt_eof(auth_fixture, monkeypatch, requests_mock):
+    """Test Ctrl-D at the confirmation prompt aborts cleanly."""
+    auth_fixture(ServerRoles.CONTRIBUTOR)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+
+    def eof():
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", eof)
+    requests_mock.get(BROKEN_URL, json=PREVIEW)
+    post = requests_mock.post(BROKEN_URL, json={})
+
+    with pytest.raises(SystemExit) as exc_info:
+        run_mark_broken("-d", "broken")
+
+    assert str(exc_info.value) == "Aborted."
+    assert not post.called
+
+
+def test_mark_broken_requires_yes_without_tty(
+    auth_fixture, monkeypatch, requests_mock
+):
+    """Test non-interactive use must confirm with --yes."""
+    auth_fixture(ServerRoles.CONTRIBUTOR)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+
+    with pytest.raises(SystemExit) as exc_info:
+        run_mark_broken("-d", "broken")
+
+    assert "Use --yes" in str(exc_info.value)
+    assert all(
+        request.url != BROKEN_URL for request in requests_mock.request_history
+    )
+
+
 def test_mark_broken_prompt_accepted(
     auth_fixture, capsys, monkeypatch, requests_mock
 ):
@@ -228,7 +304,7 @@ def test_mark_broken_prompt_accepted(
         (
             {"message": "Agent not found"},
             HTTPStatus.NOT_FOUND,
-            f"Agent '{AGENT}' not found.",
+            f"Agent '{AGENT}' does not exist.",
         ),
     ],
 )

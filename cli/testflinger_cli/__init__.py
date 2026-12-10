@@ -392,6 +392,7 @@ class TestflingerCli:
                 "Requires authentication"
             ),
         )
+        self._register_subparser(parser, "mark-broken")
         parser.set_defaults(func=self.mark_broken)
         parser.add_argument("agent_name", help="Name of the broken agent")
         parser.add_argument(
@@ -2058,7 +2059,12 @@ class TestflingerCli:
         except CredentialsError as exc:
             sys.exit(exc)
 
-        if not self.args.yes and sys.stdin.isatty():
+        if not self.args.yes:
+            if not sys.stdin.isatty():
+                sys.exit(
+                    "Use --yes to confirm marking the agent as broken when "
+                    "not running interactively."
+                )
             preview = self._mark_broken_request(
                 self.client.preview_mark_agent_broken, agent
             )
@@ -2078,7 +2084,11 @@ class TestflingerCli:
                 file=sys.stderr,
                 flush=True,
             )
-            if input().strip().lower() not in ("y", "yes"):
+            try:
+                answer = input()
+            except EOFError:
+                answer = ""
+            if answer.strip().lower() not in ("y", "yes"):
                 sys.exit("Aborted.")
 
         response = self._mark_broken_request(
@@ -2099,12 +2109,22 @@ class TestflingerCli:
             return request(agent, *args)
         except client.HTTPError as exc:
             if exc.status == HTTPStatus.NOT_FOUND:
-                sys.exit(f"Agent '{agent}' not found.")
+                sys.exit(f"Agent '{agent}' does not exist.")
             if exc.status in (HTTPStatus.BAD_REQUEST, HTTPStatus.CONFLICT):
                 sys.exit(exc.msg)
+            if exc.status == HTTPStatus.FORBIDDEN:
+                sys.exit(
+                    "Received 403 error from server with reason: "
+                    f"{exc.msg}\n"
+                    "The specified client credentials do not have "
+                    "sufficient permissions to mark an agent as broken."
+                )
             sys.exit(
                 f"Error marking agent as broken: [{exc.status}] {exc.msg}"
             )
+        except (IOError, ValueError) as exc:
+            # Network errors, or JSONDecodeError on a bad response
+            sys.exit(f"Error marking agent as broken: {exc}")
 
     @staticmethod
     def _broken_jira_message(info: dict, done: bool) -> str:
