@@ -114,11 +114,10 @@ jobs:
         UV_PYTHON_PREFERENCE: only-managed
         VENV: ${{ runner.temp }}/tics-venv
       run: |
-        uv venv "$VENV"
-        uv pip install --python "$VENV/bin/python" pylint
+        uv venv "$VENV" --python 3.12
+        uv pip install --python "$VENV/bin/python" "pylint==4.2.0" # renovate: pypi=pylint
         echo "$VENV/bin" >> "$GITHUB_PATH"
         echo "PATH=$VENV/bin:$PATH" >> "$GITHUB_ENV"
-        "$VENV/bin/pylint" --version
 
     - name: Run TiCS Analysis
       uses: tiobe/tics-github-action@ef5606b61f5cf77831ea000680ed1dfad34ceff3 # v4.2.0
