@@ -48,7 +48,7 @@ from testflinger.logs import MongoLogHandler
 
 views = APIBlueprint("testflinger", __name__, enable_openapi=False)
 
-# Provision failures shown and reported when an agent is marked as broken
+# Provision failures shown and reported when an agent is reported as broken
 BROKEN_FAILURES_DAYS = 7
 BROKEN_FAILURES_LIMIT = 10
 BROKEN_DESCRIPTION_MAX = 2000
@@ -211,10 +211,10 @@ def _in_maintenance(agent: dict) -> bool:
 
 
 def _broken_jira_notice(agent: dict) -> str:
-    """Return what marking the agent as broken will do in Jira.
+    """Return what reporting the agent as broken will do in Jira.
 
     :param agent: The agent's data.
-    :return: A sentence for the "Mark as Broken" dialog.
+    :return: A sentence for the "Report as Broken" dialog.
     """
     space = agent.get("jira_space")
     if not space:
@@ -407,7 +407,7 @@ def agent_mark_broken(agent_id):
     description = request.form.get("description", "").strip()
     error = None
     if not description:
-        error = "A description is required to mark the agent as broken."
+        error = "A description is required to report the agent as broken."
     elif len(description) > BROKEN_DESCRIPTION_MAX:
         error = (
             "The description must be at most "
@@ -426,7 +426,7 @@ def agent_mark_broken(agent_id):
     report = MaintenanceReport(
         client_id=reporter,
         time=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        comment=f"Marked as broken by {reporter}: {description}",
+        comment=f"Reported as broken by {reporter}: {description}",
         provision_failures=failures,
         provision_failures_total=failures_total,
         provision_failures_days=BROKEN_FAILURES_DAYS,
@@ -434,7 +434,7 @@ def agent_mark_broken(agent_id):
     )
     if open_maintenance_ticket(
         agent_id,
-        f"Agent {agent_id} was marked as broken",
+        f"Agent {agent_id} was reported as broken",
         report,
         agent=agent,
         changed_by=reporter,

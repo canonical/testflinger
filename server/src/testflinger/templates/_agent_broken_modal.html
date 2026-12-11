@@ -1,6 +1,6 @@
 {% from "_modal.html" import render_modal_js %}
 {#--
-  "Mark as Broken" modal for the agent detail page.
+  "Report as Broken" modal for the agent detail page.
 
   Submits POST /agents/<name>/broken, which commands the agent into
   maintenance and, if Jira is configured, opens a ticket with the
@@ -14,7 +14,7 @@
            aria-labelledby="broken-modal-title"
            aria-describedby="broken-modal-description">
     <header class="p-modal__header">
-      <h2 class="p-modal__title" id="broken-modal-title">Mark as Broken — {{ agent.name }}</h2>
+      <h2 class="p-modal__title" id="broken-modal-title">Report as Broken — {{ agent.name }}</h2>
       <button class="p-modal__close"
               aria-label="Close active modal"
               aria-controls="broken-modal">Close</button>
@@ -93,7 +93,7 @@
         <button type="button"
                 class="u-no-margin--bottom"
                 aria-controls="broken-modal">Cancel</button>
-        <button type="submit" class="p-button--negative u-no-margin--bottom">Mark as Broken</button>
+        <button type="submit" class="p-button--negative u-no-margin--bottom">Report as Broken</button>
       </footer>
     </form>
   </section>

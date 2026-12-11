@@ -1773,12 +1773,12 @@ def test_agent_mark_broken_commands_maintenance_and_opens_ticket(oidc_app):
     record = mongo_client.db.agents.find_one({"name": "agent1"})
     assert record["commanded_mode"]["value"] == "maintenance"
     assert record["commanded_mode"]["comment"] == (
-        "Jira ticket TESTOPS-1: Marked as broken by user@example.com: "
+        "Jira ticket TESTOPS-1: Reported as broken by user@example.com: "
         "USB stick is dead"
     )
     assert record["commanded_mode"]["changed_by"] == "user@example.com"
     kwargs = ticket_mock.call_args.kwargs
-    assert kwargs["summary"] == "Agent agent1 was marked as broken"
+    assert kwargs["summary"] == "Agent agent1 was reported as broken"
     assert "Reported by: user@example.com" in kwargs["description"]
     assert (
         "/jobs/failed-job, exit code 1 (provision_fail)"
@@ -1882,7 +1882,7 @@ def test_agent_mark_broken_rejects_invalid_csrf(oidc_app):
 @pytest.mark.parametrize(
     ("description", "message"),
     [
-        ("  ", "A description is required to mark the agent as broken."),
+        ("  ", "A description is required to report the agent as broken."),
         (
             "x" * (BROKEN_DESCRIPTION_MAX + 1),
             f"The description must be at most {BROKEN_DESCRIPTION_MAX} "
@@ -2136,7 +2136,7 @@ def test_agent_mark_broken_flags_truncated_failure_count(oidc_app, full):
 
 
 def test_agent_detail_hides_mark_broken_without_login(testapp):
-    """Without a logged-in user there is no Mark as Broken button."""
+    """Without a logged-in user there is no Report as Broken button."""
     mongo_client = mongomock.MongoClient()
     _insert_broken_agent(mongo_client)
 
@@ -2144,7 +2144,7 @@ def test_agent_detail_hides_mark_broken_without_login(testapp):
         with testapp.test_client() as client:
             page = client.get("/agents/agent1").get_data(as_text=True)
 
-    assert "Mark as Broken" not in page
+    assert "Report as Broken" not in page
 
 
 MAINTENANCE_FIELDS = [
@@ -2155,7 +2155,7 @@ MAINTENANCE_FIELDS = [
 
 @pytest.mark.parametrize("fields", MAINTENANCE_FIELDS)
 def test_agent_detail_hides_mark_broken_in_maintenance(oidc_app, fields):
-    """Agents already in maintenance don't offer Mark as Broken."""
+    """Agents already in maintenance don't offer Report as Broken."""
     client = _make_oidc_user_client(oidc_app)
     mongo_client = mongomock.MongoClient()
     _insert_broken_agent(mongo_client, **fields)
