@@ -27,7 +27,9 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y pipx pkgconf libssl-dev build-essential
-        pip install "pylint==4.2.0" # renovate: pypi=pylint
+        # Pylint dropped support for 3.10 starting the 4.x series
+        # TODO: add renovate rule when tiobe runner updated to noble
+        pip install "pylint==4.1.5"
     
     - name: Install uv and set up Python
       uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
