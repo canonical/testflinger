@@ -23,11 +23,10 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         persist-credentials: false
-    - name: Install TiCS dependencies
+    - name: Install runner dependencies
       run: |
         sudo apt-get update
         sudo apt-get install -y pipx pkgconf libssl-dev build-essential
-        pip install "pylint==4.2.0" # renovate: pypi=pylint
     
     - name: Install uv and set up Python
       uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
@@ -109,8 +108,19 @@ jobs:
         mv agent/charms/testflinger-agent-host-charm/coverage.xml .coverage/agent_charm_coverage.xml
         mv device-connectors/coverage.xml .coverage/device_connectors_coverage.xml
 
+    # allow pylint to run from a uv-managed venv
+    - name: Configure pylint
+      env:
+        UV_PYTHON_PREFERENCE: only-managed
+        VENV: ${{ runner.temp }}/tics-venv
+      run: |
+        uv venv "$VENV" --python 3.12
+        uv pip install --python "$VENV/bin/python" "pylint==4.2.0" # renovate: pypi=pylint
+        echo "$VENV/bin" >> "$GITHUB_PATH"
+        echo "PATH=$VENV/bin:$PATH" >> "$GITHUB_ENV"
+
     - name: Run TiCS Analysis
-      uses: tiobe/tics-github-action@333078bc527399e5916a166bd1a3a788be5a01a9 # v3.12.0
+      uses: tiobe/tics-github-action@ef5606b61f5cf77831ea000680ed1dfad34ceff3 # v4.2.0
       with:
         mode: qserver
         project: testflinger
