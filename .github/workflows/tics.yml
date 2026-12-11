@@ -23,19 +23,22 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         persist-credentials: false
-    - name: Install TiCS dependencies
+    - name: Install runner dependencies
       run: |
         sudo apt-get update
         sudo apt-get install -y pipx pkgconf libssl-dev build-essential
-        # Pylint dropped support for 3.10 starting the 4.x series
-        # TODO: add renovate rule when tiobe runner updated to noble
-        pip install "pylint==4.1.5"
     
     - name: Install uv and set up Python
       uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
     # Require to install uv_build as we are not using venv managed by uv
     - name: Install uv_build 
       run: pip install uv_build
+
+    # Add dependecies needed by TiCS that are not installed by Testflinger source
+    - name: Install TiCS dependencies
+      # Pylint dropped support for 3.10 starting the 4.x series
+      # TODO: add renovate rule when tiobe runner updated to noble
+      run: pip install "pylint==4.1.5"
 
     # Server
     - name: Gather coverage (server)
