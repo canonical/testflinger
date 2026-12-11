@@ -22,6 +22,16 @@
       versioningTemplate: "semver"
     },
     {
+      description: "Update pylint in TiCS workflow",
+      customType: "regex",
+      managerFilePatterns: ["/(^|/)tics\\.yml$/"],
+      matchStrings: [
+        "pylint==(?<currentValue>[^ \"]+)\"? +# renovate: pypi=pylint"
+      ],
+      datasourceTemplate: "pypi",
+      packageNameTemplate: "pylint",
+    },
+    {
       description: "Update Vanilla Framework",
       customType: "regex",
       managerFilePatterns: ["/\\.py$/"],
