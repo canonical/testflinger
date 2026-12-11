@@ -1014,10 +1014,10 @@ def test_ticket_key_is_kept_until_the_agent_is_back_online(
 def test_ticket_claim_kept_while_busy_v1_agent_finishes_its_job(
     mongo_app, agent_auth_header
 ):
-    """A busy agent commanded into maintenance keeps its ticket claim.
+    """An online agent commanded into maintenance keeps its ticket claim.
 
-    It reports online job phases until its job ends; the claim is only
-    cleared once an online command is acknowledged.
+    The claim is not cleared while maintenance is pending for an agent
+    still recorded as online.
     """
     app, mongo = mongo_app
     mongo.agents.insert_one(

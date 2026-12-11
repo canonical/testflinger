@@ -1559,10 +1559,10 @@ def upsert_agent_document(
             },
         }
 
-    # The Jira ticket claim lasts until the agent is back online. A busy
-    # agent keeps reporting online until its job ends, so a pending
-    # maintenance command keeps the claim. It is checked at write time,
-    # so a maintenance command issued since the read keeps its claim.
+    # The Jira ticket claim lasts until the agent is back online. The
+    # pending command is checked at write time so the claim is not
+    # cleared while maintenance is pending for an agent still recorded
+    # as online.
     if reported_mode == AgentMode.ONLINE.value:
         mongo.db.agents.update_one(
             {
