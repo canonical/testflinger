@@ -38,7 +38,11 @@ jobs:
     - name: Install TiCS dependencies
       # Pylint dropped support for 3.10 starting the 4.x series
       # TODO: add renovate rule when tiobe runner updated to noble
-      run: pip install "pylint==4.1.5"
+      run: |
+        pip install "pylint==4.1.5"
+        echo "--- pylint check ---"
+        command -v pylint || echo "pylint NOT in PATH"
+        pylint --version
 
     # Server
     - name: Gather coverage (server)
