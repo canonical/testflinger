@@ -62,9 +62,9 @@ agent host charms, see :ref:`howto-manage-agent-host`.
 Agent Administration
 --------------------
 
-To manage a running agent a Testflinger administrative user can communicate with
-the Testflinger server to tell the Agent to go ``offline``, ``online``, or into
-``maintenance`` mode. See :ref:`howto-manage-agent`
+To manage a running agent, a Testflinger administrative user can communicate
+with the Testflinger server to command the agent to ``offline``, ``online``,
+``maintenance``, or ``restart`` mode. See :ref:`howto-manage-agent`
 
 
 Agent Operating Modes
@@ -72,27 +72,22 @@ Agent Operating Modes
 
 The agent starts up as ``online`` and will stay ``online`` unless there is a
 recurring problem while trying to bring the target machine up. If an agent puts
-itself ``offline`` the status comment will look like this:
+itself ``offline``, the comment will look like this:
 
-- Set to offline by agent. Recovery failed during job '<job_id>' execution."
+- "Set to offline by agent. Recovery failed during job '<job_id>' execution."
 
-Testflinger administrators can also change the status of running agents via the
-command line to either ``offline`` or ``maintenance``. See :ref:`howto-manage-agent`
+Testflinger administrators can also command running agents to ``offline``,
+``maintenance``, or ``restart`` via the CLI. See :ref:`howto-manage-agent`
 for more details.
 
-If an agent with ``jira_space`` configured (see :doc:`../reference/testflinger-agent-conf`)
-reports ``maintenance`` through the v2 agent API, and no mode was already
-commanded, the server commands the agent to stay in ``maintenance`` and creates
-a Jira ticket in that space. If the agent was running a job, the ticket links to
-it and has the job queue and provision data (``job_definition.yaml``) and the
-provision output (``provision-output.log``) attached; the Jira user needs
-permission to create attachments. Once the ticket exists, its key is shown on the
-agent and added in front of the agent's comment; if it can't be created, the
-comment says so instead. Only one ticket is opened until the agent is back
-``online``; going ``offline`` or restarting keeps the ticket. Agents without ``jira_space``, or servers without Jira
-settings, keep the existing behavior.
+The server stores the instruction in ``commanded_mode``; the agent adopts it
+on its next poll after any active job completes, then reports its new
+``mode`` back to the server. During the transition the agent record will show
+both fields — for example ``online:test->maintenance`` — indicating the
+current mode and state alongside the pending commanded mode.
 
-        Agent states follow the job execution phase order:
-        - waiting: idle, ready for jobs
-        - setup, provision, firmware_update, test, allocate, reserve: running job phases
-        - offline, maintenance: offline states
+Agent sub-states follow the job execution phase order:
+
+- ``waiting``: idle, ready for jobs
+- ``setup``, ``provision``, ``firmware_update``, ``test``, ``allocate``,
+  ``reserve``, ``cleanup``: running job phases
