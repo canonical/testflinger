@@ -34,16 +34,6 @@ jobs:
     - name: Install uv_build 
       run: pip install uv_build
 
-    # Add dependecies needed by TiCS that are not installed by Testflinger source
-    - name: Install TiCS dependencies
-      # Pylint dropped support for 3.10 starting 4.2.0
-      # TODO: add renovate rule when tiobe runner updated to noble
-      run: |
-        sudo pip install "pylint==4.1.5"
-        echo "--- pylint check ---"
-        command -v pylint || echo "pylint NOT in PATH"
-        pylint --version
-
     # Server
     - name: Gather coverage (server)
       working-directory: server
@@ -117,6 +107,18 @@ jobs:
         mv agent/coverage.xml .coverage/agent_coverage.xml
         mv agent/charms/testflinger-agent-host-charm/coverage.xml .coverage/agent_charm_coverage.xml
         mv device-connectors/coverage.xml .coverage/device_connectors_coverage.xml
+
+    # allow pylint to run from a uv-managed venv
+    - name: Configure pylint
+      env:
+        UV_PYTHON_PREFERENCE: only-managed
+        VENV: ${{ runner.temp }}/tics-venv
+      run: |
+        uv venv "$VENV"
+        uv pip install --python "$VENV/bin/python" pylint
+        echo "$VENV/bin" >> "$GITHUB_PATH"
+        echo "PATH=$VENV/bin:$PATH" >> "$GITHUB_ENV"
+        "$VENV/bin/pylint" --version
 
     - name: Run TiCS Analysis
       uses: tiobe/tics-github-action@ef5606b61f5cf77831ea000680ed1dfad34ceff3 # v4.2.0
