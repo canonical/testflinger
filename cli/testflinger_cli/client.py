@@ -495,6 +495,29 @@ class Client:
         data = {"state": status, "comment": comment}
         self.post(endpoint, data)
 
+    def preview_mark_agent_broken(self, agent_name: str) -> dict:
+        """Get what marking an agent as broken would do.
+
+        :param agent_name: Name of the agent
+        :return: Dict telling if the agent is already in maintenance and
+            what would happen in Jira
+        :raises HTTPError: On any HTTP error response from the server.
+        """
+        endpoint = f"/v2/agents/{agent_name}/broken"
+        return json.loads(self.get(endpoint))
+
+    def mark_agent_broken(self, agent_name: str, description: str) -> dict:
+        """Report an agent as broken and command it into maintenance.
+
+        :param agent_name: Name of the agent
+        :param description: Description of what is wrong with the agent
+        :return: Dict with the commanded mode and the Jira outcome
+        :raises HTTPError: On any HTTP error response from the server.
+        """
+        endpoint = f"/v2/agents/{agent_name}/broken"
+        data = {"description": description}
+        return json.loads(self.post(endpoint, data))
+
     def set_client_permissions(self, json_data: dict):
         """Set existing client_id permissions.
 

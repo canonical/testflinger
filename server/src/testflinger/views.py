@@ -23,6 +23,7 @@ from http import HTTPStatus
 from apiflask import APIBlueprint
 from flask import (
     current_app,
+    flash,
     make_response,
     redirect,
     render_template,
@@ -37,7 +38,14 @@ from pygments.lexers import BashLexer, YamlLexer
 from testflinger_common.enums import AgentMode, ServerRoles
 
 from testflinger import database
-from testflinger.jira.client import issue_url
+from testflinger.jira import tickets
+from testflinger.jira.client import issue_url, jira_host
+from testflinger.jira.tickets import (
+    BROKEN_DESCRIPTION_MAX,
+    BROKEN_FAILURES_DAYS,
+    BrokenJiraOutcome,
+    MarkBrokenError,
+)
 from testflinger.job_yaml import build_job_yaml, dump_yaml
 from testflinger.logs import MongoLogHandler
 
@@ -178,6 +186,66 @@ def _is_admin():
     return perms.get("role") == ServerRoles.ADMIN
 
 
+def _is_logged_in() -> bool:
+    """Return True if OIDC is enabled and a user is logged in."""
+    return current_app.oauth is not None and bool(session.get("user_sub"))
+
+
+def _can_mark_broken() -> bool:
+    """Return True if the session user may mark agents as broken.
+
+    Like the API, this requires the admin, manager or contributor role.
+    """
+    if not _is_logged_in():
+        return False
+    perms = database.get_client_permissions_by_sub(session["user_sub"])
+    return perms.get("role") in (
+        ServerRoles.ADMIN,
+        ServerRoles.MANAGER,
+        ServerRoles.CONTRIBUTOR,
+    )
+
+
+def _csrf_valid() -> bool:
+    """Return True if the submitted form carries the session CSRF token."""
+    submitted_token = request.form.get("csrf_token", "")
+    session_token = session.get("_csrf_token", "")
+    return bool(session_token) and hmac.compare_digest(
+        submitted_token.encode("utf-8"), session_token.encode("utf-8")
+    )
+
+
+def _broken_jira_notice(agent: dict) -> str:
+    """Return what marking the agent as broken will do in Jira.
+
+    :param agent: The agent's data.
+    :return: A sentence for the "Mark as Broken" dialog.
+    """
+    outcome, key = tickets.broken_jira_preview(agent)
+    if outcome == tickets.BrokenJiraOutcome.NO_SPACE:
+        return (
+            "No Jira ticket will be opened because this agent has no "
+            "Jira space."
+        )
+    if outcome == tickets.BrokenJiraOutcome.NOT_CONFIGURED:
+        return (
+            "No Jira ticket will be opened because Jira is not "
+            "configured on this server."
+        )
+    host = jira_host()
+    on_host = f" on {host}" if host else ""
+    if outcome == tickets.BrokenJiraOutcome.EXISTING:
+        ticket = f"Jira ticket {key}" if key else "a Jira ticket"
+        return (
+            f"This agent already has {ticket}{on_host}, so no new "
+            "ticket will be opened; please add your details there."
+        )
+    return (
+        "A ticket with the details below will be opened in the "
+        f"{agent['jira_space']} Jira space{on_host}."
+    )
+
+
 @views.route("/agents")
 def agents():
     """Agents view."""
@@ -276,9 +344,92 @@ def agent_detail(agent_id):
         # Avoid division by zero
         agent_info["provision_success_rate"] = 0
 
-    return render_template(
-        "agent_detail.html", agent=agent_info, is_admin=_is_admin()
+    can_mark_broken = _can_mark_broken() and not tickets.in_maintenance(
+        agent_info
     )
+    failures, failures_total, failures_truncated = (
+        tickets.recent_provision_failures(agent_id)
+        if can_mark_broken
+        else ([], 0, False)
+    )
+    return render_template(
+        "agent_detail.html",
+        agent=agent_info,
+        is_admin=_is_admin(),
+        can_mark_broken=can_mark_broken,
+        provision_failures=failures,
+        provision_failures_total=failures_total,
+        provision_failures_truncated=failures_truncated,
+        broken_failures_days=BROKEN_FAILURES_DAYS,
+        broken_description_max=BROKEN_DESCRIPTION_MAX,
+        broken_jira_notice=(
+            _broken_jira_notice(agent_info) if can_mark_broken else ""
+        ),
+    )
+
+
+@views.route("/agents/<agent_id>/broken", methods=["POST"])
+def agent_mark_broken(agent_id):
+    """UI endpoint for a user to report an agent as broken.
+
+    The agent is commanded into maintenance and a Jira ticket is opened
+    with the user's description and the agent's recent provision failures.
+    """
+    if current_app.oauth is None:
+        return make_response("Forbidden", HTTPStatus.FORBIDDEN)
+    if not _is_logged_in():
+        return make_response(
+            render_template("401_unauthorized.html"),
+            HTTPStatus.UNAUTHORIZED,
+        )
+    if not _can_mark_broken():
+        return make_response("Forbidden", HTTPStatus.FORBIDDEN)
+    if not _csrf_valid():
+        return make_response("Invalid CSRF token", HTTPStatus.BAD_REQUEST)
+
+    agent = database.get_agent_info(agent_id)
+    if not agent:
+        return make_response("Agent not found", HTTPStatus.NOT_FOUND)
+    detail_url = url_for("testflinger.agent_detail", agent_id=agent_id)
+
+    reporter = session.get("user_email") or session.get("user_sub")
+    try:
+        outcome, ticket_key = tickets.mark_agent_broken(
+            agent_id,
+            agent,
+            request.form.get("description", ""),
+            reporter,
+        )
+    except MarkBrokenError as error:
+        flash(str(error), "negative")
+        return redirect(detail_url)
+
+    if outcome == BrokenJiraOutcome.CREATED:
+        flash(
+            f"{agent_id} was put into maintenance. "
+            "A Jira ticket is being created.",
+            "positive",
+        )
+    elif outcome == BrokenJiraOutcome.EXISTING:
+        flash(
+            f"{agent_id} was put into maintenance. It already has a Jira "
+            f"ticket{f' ({ticket_key})' if ticket_key else ''}, so no new "
+            "ticket was created; please add your details there.",
+            "caution",
+        )
+    elif outcome == BrokenJiraOutcome.NO_SPACE:
+        flash(
+            f"{agent_id} was put into maintenance. No Jira ticket was "
+            "created because this agent has no Jira space.",
+            "caution",
+        )
+    else:
+        flash(
+            f"{agent_id} was put into maintenance. No Jira ticket was "
+            "created because Jira is not configured on this server.",
+            "caution",
+        )
+    return redirect(detail_url)
 
 
 @views.route("/agents/<agent_id>/state", methods=["POST"])
@@ -297,11 +448,7 @@ def agent_state_update(agent_id):
     else:
         return make_response("Forbidden", HTTPStatus.FORBIDDEN)
 
-    submitted_token = request.form.get("csrf_token", "")
-    session_token = session.get("_csrf_token", "")
-    if not session_token or not hmac.compare_digest(
-        submitted_token.encode("utf-8"), session_token.encode("utf-8")
-    ):
+    if not _csrf_valid():
         return make_response("Invalid CSRF token", HTTPStatus.BAD_REQUEST)
 
     new_mode = request.form.get("mode", "").strip()

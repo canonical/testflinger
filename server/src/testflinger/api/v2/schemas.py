@@ -20,6 +20,7 @@ from apiflask.validators import OneOf
 from testflinger_common.enums import AgentMode, AgentState
 
 from testflinger.api.schemas import AgentJob, AgentLink
+from testflinger.jira.tickets import BrokenJiraOutcome
 
 # Valid agent modes (v2 API constraint; v1 has no validation)
 ValidAgentModes = [mode.value for mode in AgentMode]
@@ -83,6 +84,59 @@ class CommandedModeIn(Schema):
         required=True, validate=OneOf(ValidAgentModes)
     )
     comment = fields.String(required=False, load_default="")
+
+
+class MarkBrokenIn(Schema):
+    """Input schema for marking an agent as broken.
+
+    ``description`` explains what is wrong with the agent; it is stripped
+    and must then be non-empty and at most ``BROKEN_DESCRIPTION_MAX``
+    characters, which the route handler checks.
+    """
+
+    description = fields.String(required=True)
+
+
+class BrokenJiraOut(Schema):
+    """What marking an agent as broken does, or would do, in Jira.
+
+    ``jira`` is ``created`` when a new ticket is opened in the agent's
+    ``jira_space``, ``existing`` when the agent already has a ticket whose
+    key, if known yet, is in ``jira_ticket``, ``no_space`` when the agent
+    has no Jira space and ``not_configured`` when Jira is not configured on
+    the server. ``jira_host`` is the host name of the Jira site, if set.
+    """
+
+    agent = fields.String(required=True)
+    jira = fields.String(
+        required=True,
+        validate=OneOf([outcome.value for outcome in BrokenJiraOutcome]),
+    )
+    jira_space = fields.String(required=True, allow_none=True)
+    jira_host = fields.String(required=True, allow_none=True)
+    jira_ticket = fields.String(required=True, allow_none=True)
+
+
+class MarkBrokenPreviewOut(BrokenJiraOut):
+    """Output schema for previewing marking an agent as broken.
+
+    ``in_maintenance`` is true if the agent is already in, or commanded
+    into, maintenance, in which case it cannot be marked as broken.
+    """
+
+    in_maintenance = fields.Boolean(required=True)
+
+
+class MarkBrokenOut(BrokenJiraOut):
+    """Output schema for marking an agent as broken.
+
+    ``jira`` is ``created`` when a new ticket is being created in the
+    background.
+    """
+
+    commanded_mode = fields.String(
+        required=True, validate=OneOf(ValidAgentModes)
+    )
 
 
 class ModeOut(Schema):

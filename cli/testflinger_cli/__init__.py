@@ -52,6 +52,7 @@ from testflinger_cli.auth import TestflingerCliAuth
 from testflinger_cli.consts import (
     DEFAULT_RESERVE_TIMEOUT,
     DEFAULT_SECRET_EXPIRATION,
+    MARK_BROKEN_DESCRIPTION_MAX,
 )
 from testflinger_cli.enums import LogType, TestPhase
 from testflinger_cli.errors import (
@@ -268,6 +269,7 @@ class TestflingerCli:
         self._add_list_agent_args(subparsers)
         self._add_list_queues_args(subparsers)
         self._add_login_args(subparsers)
+        self._add_mark_broken_args(subparsers)
         self._add_poll_args(subparsers)
         self._add_poll_serial_args(subparsers)
         self._add_reserve_args(subparsers)
@@ -379,6 +381,38 @@ class TestflingerCli:
         )
         self._register_subparser(parser, "login")
         parser.set_defaults(func=self.login)
+        self._add_auth_args(parser)
+
+    def _add_mark_broken_args(self, subparsers):
+        """Command line arguments for mark-broken."""
+        parser = subparsers.add_parser(
+            "mark-broken",
+            help=(
+                "Report an agent as broken and put it into maintenance. "
+                "Requires authentication"
+            ),
+        )
+        self._register_subparser(parser, "mark-broken")
+        parser.set_defaults(func=self.mark_broken)
+        parser.add_argument("agent_name", help="Name of the broken agent")
+        parser.add_argument(
+            "-d",
+            "--description",
+            required=True,
+            help=(
+                "What is wrong with the agent "
+                f"(at most {MARK_BROKEN_DESCRIPTION_MAX} characters)"
+            ),
+        )
+        parser.add_argument(
+            "-y",
+            "--yes",
+            action="store_true",
+            help="Skip the confirmation prompt",
+        )
+        parser.add_argument(
+            "--json", action="store_true", help="Print output in JSON format"
+        )
         self._add_auth_args(parser)
 
     def _add_poll_args_generic(self, parser):
@@ -2004,6 +2038,130 @@ class TestflingerCli:
                 sys.exit("Please provide credentials and reattempt login")
         except CredentialsError as exc:
             sys.exit(exc)
+
+    def mark_broken(self):
+        """Report an agent as broken and put it into maintenance."""
+        agent = self.args.agent_name
+        description = self.args.description.strip()
+        if not description:
+            sys.exit("A description is required to mark the agent as broken.")
+        if len(description) > MARK_BROKEN_DESCRIPTION_MAX:
+            sys.exit(
+                "The description must be at most "
+                f"{MARK_BROKEN_DESCRIPTION_MAX} characters."
+            )
+
+        try:
+            if not self.auth.is_authenticated():
+                sys.exit(
+                    "Error marking agent as broken: Authentication is required"
+                )
+        except CredentialsError as exc:
+            sys.exit(exc)
+
+        if not self.args.yes:
+            if not sys.stdin.isatty():
+                sys.exit(
+                    "Use --yes to confirm marking the agent as broken when "
+                    "not running interactively."
+                )
+            preview = self._mark_broken_request(
+                self.client.preview_mark_agent_broken, agent
+            )
+            if preview.get("in_maintenance"):
+                sys.exit(f"{agent} is already in maintenance.")
+            # Prompt on stderr to keep stdout clean for --json output
+            print(
+                f"Agent '{agent}' will be put into maintenance: it will stop "
+                "taking new jobs and a running job will finish first. "
+                f"{self._broken_jira_message(preview, done=False)} An "
+                "administrator must bring the agent back online.",
+                file=sys.stderr,
+            )
+            print(
+                f"Mark {agent} as broken? [y/N] ",
+                end="",
+                file=sys.stderr,
+                flush=True,
+            )
+            try:
+                answer = input()
+            except EOFError:
+                answer = ""
+            if answer.strip().lower() not in ("y", "yes"):
+                sys.exit("Aborted.")
+
+        response = self._mark_broken_request(
+            self.client.mark_agent_broken, agent, description
+        )
+        if self.args.json:
+            print(json.dumps(response, sort_keys=True))
+            return
+        print(
+            f"{agent} was put into maintenance. "
+            f"{self._broken_jira_message(response, done=True)}".rstrip()
+        )
+
+    @staticmethod
+    def _mark_broken_request(request, agent: str, *args) -> dict:
+        """Send a mark-broken request, exiting with a message on errors."""
+        try:
+            return request(agent, *args)
+        except client.HTTPError as exc:
+            if exc.status == HTTPStatus.NOT_FOUND:
+                sys.exit(f"Agent '{agent}' does not exist.")
+            if exc.status in (HTTPStatus.BAD_REQUEST, HTTPStatus.CONFLICT):
+                sys.exit(exc.msg)
+            if exc.status == HTTPStatus.FORBIDDEN:
+                sys.exit(
+                    "Received 403 error from server with reason: "
+                    f"{exc.msg}\n"
+                    "The specified client credentials do not have "
+                    "sufficient permissions to mark an agent as broken."
+                )
+            sys.exit(
+                f"Error marking agent as broken: [{exc.status}] {exc.msg}"
+            )
+        except (IOError, ValueError, NetworkError) as exc:
+            # Network errors, or JSONDecodeError on a bad response
+            sys.exit(f"Error marking agent as broken: {exc}")
+
+    @staticmethod
+    def _broken_jira_message(info: dict, done: bool) -> str:
+        """Describe what marking an agent as broken does in Jira.
+
+        :param info: Server response telling the Jira outcome
+        :param done: Whether the agent was already marked as broken
+        :return: A sentence like the one in the web UI
+        """
+        host = info.get("jira_host")
+        on_host = f" on {host}" if host else ""
+        opened = "was created" if done else "will be opened"
+        jira = info.get("jira")
+        if jira == "created":
+            space = info.get("jira_space")
+            where = f" in the {space} Jira space" if space else ""
+            if done:
+                return f"A Jira ticket is being created{where}{on_host}."
+            return f"A Jira ticket will be opened{where}{on_host}."
+        if jira == "existing":
+            key = info.get("jira_ticket")
+            ticket = f"Jira ticket {key}" if key else "a Jira ticket"
+            return (
+                f"It already has {ticket}{on_host}, so no new ticket "
+                f"{opened}; please add your details there."
+            )
+        if jira == "no_space":
+            return (
+                f"No Jira ticket {opened} because this agent has no Jira "
+                "space."
+            )
+        if jira == "not_configured":
+            return (
+                f"No Jira ticket {opened} because Jira is not configured "
+                "on this server."
+            )
+        return ""
 
     def secret_write(self):
         """Write a secret value for the authenticated client."""

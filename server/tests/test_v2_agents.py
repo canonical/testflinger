@@ -16,9 +16,11 @@
 """Unit tests for the agent endpoints of the Testflinger v2 API."""
 
 import time
+from datetime import datetime, timezone
 from http import HTTPStatus
 from unittest.mock import patch
 
+import mongomock
 import pytest
 from testflinger_common.enums import ServerRoles
 
@@ -1010,6 +1012,83 @@ def test_ticket_key_is_kept_until_the_agent_is_back_online(
     assert "jira_ticket" not in mongo.agents.find_one({"name": "agent1"})
 
 
+def test_ticket_claim_kept_while_busy_v1_agent_finishes_its_job(
+    mongo_app, agent_auth_header
+):
+    """A busy agent commanded into maintenance keeps its ticket claim.
+
+    It reports online job phases until its job ends; the claim is only
+    cleared once an online command is acknowledged.
+    """
+    app, mongo = mongo_app
+    mongo.agents.insert_one(
+        {
+            "name": "agent1",
+            "mode": {"value": "online"},
+            "commanded_mode": {"value": "maintenance"},
+            "jira_ticket": {"key": "TESTOPS-1", "token": "t"},
+        }
+    )
+
+    for state in ("provision", "test", "offline"):
+        app.post(
+            "/v1/agents/data/agent1",
+            json={"state": state},
+            headers=agent_auth_header,
+        )
+        record = mongo.agents.find_one({"name": "agent1"})
+        assert record["jira_ticket"]["key"] == "TESTOPS-1"
+
+    _command_mode(app, "online")
+    app.post(
+        "/v1/agents/data/agent1",
+        json={"state": "waiting"},
+        headers=agent_auth_header,
+    )
+    record = mongo.agents.find_one({"name": "agent1"})
+    assert "jira_ticket" not in record
+    assert "commanded_mode" not in record
+
+
+def test_claim_made_after_the_snapshot_is_kept(mongo_app, agent_auth_header):
+    """Marking an agent broken while it reports online keeps the claim."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one({"name": "agent1", "mode": {"value": "online"}})
+    find_one = mongomock.collection.Collection.find_one
+    upgrade = database._upgrade_db_agent_v1_to_v2
+    armed = []
+
+    def upgrade_then_arm(agent_name):
+        upgrade(agent_name)
+        armed.append(True)
+
+    def find_then_mark_broken(collection, *args, **kwargs):
+        agent = find_one(collection, *args, **kwargs)
+        if armed == [True] and args == ({"name": "agent1"},):
+            armed.append(False)
+            database.set_agent_commanded_mode(
+                "agent1", "maintenance", "broken", "admin"
+            )
+            database.claim_agent_jira_ticket("agent1")
+        return agent
+
+    # Mark the agent broken right after the heartbeat reads its record
+    with (
+        patch.object(database, "_upgrade_db_agent_v1_to_v2", upgrade_then_arm),
+        patch.object(
+            mongomock.collection.Collection,
+            "find_one",
+            autospec=True,
+            side_effect=find_then_mark_broken,
+        ),
+    ):
+        _report(app, agent_auth_header, "online")
+
+    record = mongo.agents.find_one({"name": "agent1"})
+    assert record["commanded_mode"]["value"] == "maintenance"
+    assert "jira_ticket" in record
+
+
 def test_racing_reports_create_one_ticket(mongo_app, ticket_mock):
     """Reports that all saw the agent online still open a single ticket."""
     app, mongo = mongo_app
@@ -1112,3 +1191,318 @@ def test_link_without_label_still_creates_ticket(
 
     description = ticket_mock.call_args.kwargs["description"]
     assert "Link (link): https://example.com" in description
+
+
+# ---------------------------------------------------------------------------
+# POST /v2/agents/{name}/broken  — a user reports an agent as broken
+# ---------------------------------------------------------------------------
+
+
+def _mark_broken(app, description="it is broken", role=None):
+    header = get_access_token_header(
+        "user@example.com", role or ServerRoles.CONTRIBUTOR
+    )
+    return app.post(
+        "/v2/agents/agent1/broken",
+        json={"description": description},
+        headers=header,
+    )
+
+
+def test_mark_broken_commands_maintenance_and_opens_ticket(
+    mongo_app, ticket_mock, monkeypatch
+):
+    """Marking an agent as broken reports who did it and recent failures."""
+    app, mongo = mongo_app
+    monkeypatch.setenv("JIRA_BASE_URL", "https://jira.example.com/")
+    mongo.agents.insert_one({"name": "agent1", "jira_space": "TESTOPS"})
+    failure = {
+        "job_id": "failed-job",
+        "exit_code": 1,
+        "detail": "provision_fail",
+        "timestamp": datetime.now(timezone.utc),
+    }
+
+    with patch.object(database, "get_provision_log", return_value=[failure]):
+        output = _mark_broken(app, "  it is broken  ")
+
+    assert output.status_code == HTTPStatus.OK
+    assert output.json == {
+        "agent": "agent1",
+        "commanded_mode": "maintenance",
+        "jira": "created",
+        "jira_space": "TESTOPS",
+        "jira_host": "jira.example.com",
+        "jira_ticket": None,
+    }
+    commanded = mongo.agents.find_one({"name": "agent1"})["commanded_mode"]
+    assert commanded["value"] == "maintenance"
+    assert commanded["changed_by"] == "user@example.com"
+    comment = "Marked as broken by user@example.com: it is broken"
+    assert commanded["comment"].endswith(comment)
+    kwargs = ticket_mock.call_args.kwargs
+    assert kwargs["summary"] == "Agent agent1 was marked as broken"
+    assert "Reported by: user@example.com" in kwargs["description"]
+    assert "failed-job" in kwargs["description"]
+
+
+@pytest.mark.parametrize("key", ["TESTOPS-7", None])
+@pytest.mark.parametrize(
+    ("space", "configured"),
+    [("TESTOPS", True), (None, True), ("TESTOPS", False)],
+)
+def test_mark_broken_with_existing_ticket(
+    mongo_app, ticket_mock, key, space, configured
+):
+    """An agent with a ticket gets no new one; its key is returned.
+
+    The existing ticket is reported even if Jira can no longer be used.
+    """
+    app, mongo = mongo_app
+    mongo.agents.insert_one(
+        {"name": "agent1", "jira_space": space, "jira_ticket": {"key": key}}
+    )
+
+    with patch.object(tickets, "is_configured", return_value=configured):
+        output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.OK
+    assert output.json["jira"] == "existing"
+    assert output.json["jira_ticket"] == key
+    ticket_mock.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("agent", "configured", "outcome"),
+    [
+        ({"name": "agent1"}, True, "no_space"),
+        ({"name": "agent1", "jira_space": "TESTOPS"}, False, "not_configured"),
+    ],
+)
+def test_mark_broken_without_jira(
+    mongo_app, ticket_mock, agent, configured, outcome
+):
+    """Without Jira the agent is still put into maintenance."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one(agent)
+
+    with patch.object(tickets, "is_configured", return_value=configured):
+        output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.OK
+    assert output.json["jira"] == outcome
+    assert output.json["jira_ticket"] is None
+    ticket_mock.assert_not_called()
+    record = mongo.agents.find_one({"name": "agent1"})
+    assert record["commanded_mode"]["value"] == "maintenance"
+
+
+@pytest.mark.parametrize(
+    ("description", "message"),
+    [
+        ("   ", "A description is required"),
+        (
+            "x" * (tickets.BROKEN_DESCRIPTION_MAX + 1),
+            "The description must be at most",
+        ),
+    ],
+)
+def test_mark_broken_rejects_bad_description(
+    mongo_app, ticket_mock, description, message
+):
+    """An empty or too long description is rejected."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one({"name": "agent1", "jira_space": "TESTOPS"})
+
+    output = _mark_broken(app, description)
+
+    assert output.status_code == HTTPStatus.BAD_REQUEST
+    assert output.json["message"].startswith(message)
+    assert "commanded_mode" not in mongo.agents.find_one({"name": "agent1"})
+    ticket_mock.assert_not_called()
+
+
+def test_mark_broken_missing_agent(mongo_app):
+    """Marking an unknown agent as broken returns 404."""
+    app, mongo = mongo_app
+
+    output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.NOT_FOUND
+    assert output.json["message"] == "Agent not found"
+    assert mongo.agents.find_one({"name": "agent1"}) is None
+
+
+@pytest.mark.parametrize("field", ["mode", "commanded_mode"])
+def test_mark_broken_rejects_agent_in_maintenance(
+    mongo_app, ticket_mock, field
+):
+    """An agent already in, or commanded into, maintenance is a conflict."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one(
+        {
+            "name": "agent1",
+            "jira_space": "TESTOPS",
+            field: {"value": "maintenance", "changed_by": "admin-id"},
+        }
+    )
+
+    output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.CONFLICT
+    assert output.json["message"] == "agent1 is already in maintenance."
+    record = mongo.agents.find_one({"name": "agent1"})
+    assert record[field]["changed_by"] == "admin-id"
+    ticket_mock.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["offline", "restart"])
+def test_mark_broken_keeps_pending_command(mongo_app, ticket_mock, mode):
+    """A command the agent has not applied yet is never overwritten."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one(
+        {
+            "name": "agent1",
+            "jira_space": "TESTOPS",
+            "mode": {"value": "online"},
+            "commanded_mode": {"value": mode, "changed_by": "admin-id"},
+        }
+    )
+
+    output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.CONFLICT
+    assert output.json["message"] == (
+        "agent1 has a pending command that it has not applied yet; "
+        "try again once it has."
+    )
+    record = mongo.agents.find_one({"name": "agent1"})
+    assert record["commanded_mode"] == {
+        "value": mode,
+        "changed_by": "admin-id",
+    }
+    ticket_mock.assert_not_called()
+
+
+def test_mark_broken_concurrently_is_a_conflict(mongo_app, ticket_mock):
+    """Losing a race to another report says the agent is in maintenance."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one({"name": "agent1", "jira_space": "TESTOPS"})
+
+    def other_report_wins(agent_name, *_args, **_kwargs):
+        mongo.agents.update_one(
+            {"name": agent_name},
+            {"$set": {"commanded_mode": {"value": "maintenance"}}},
+        )
+        return False
+
+    with patch(
+        "testflinger.jira.tickets.database.set_agent_commanded_mode_if_unset",
+        side_effect=other_report_wins,
+    ):
+        output = _mark_broken(app)
+
+    assert output.status_code == HTTPStatus.CONFLICT
+    assert output.json["message"] == "agent1 is already in maintenance."
+    ticket_mock.assert_not_called()
+
+
+def test_mark_broken_rejects_agent_credentials(mongo_app, agent_auth_header):
+    """Agents cannot mark an agent as broken."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one({"name": "agent1"})
+
+    output = app.post(
+        "/v2/agents/agent1/broken",
+        json={"description": "it is broken"},
+        headers=agent_auth_header,
+    )
+
+    assert output.status_code == HTTPStatus.FORBIDDEN
+    assert "commanded_mode" not in mongo.agents.find_one({"name": "agent1"})
+
+
+# ---------------------------------------------------------------------------
+# GET /v2/agents/{name}/broken  — preview marking an agent as broken
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("agent", "configured", "outcome", "key"),
+    [
+        ({"jira_space": "TESTOPS"}, True, "created", None),
+        (
+            {"jira_space": "TESTOPS", "jira_ticket": {"key": "TESTOPS-7"}},
+            True,
+            "existing",
+            "TESTOPS-7",
+        ),
+        ({}, True, "no_space", None),
+        ({"jira_space": "TESTOPS"}, False, "not_configured", None),
+        ({"jira_ticket": {"key": "TESTOPS-7"}}, True, "existing", "TESTOPS-7"),
+        (
+            {"jira_space": "TESTOPS", "jira_ticket": {"key": "TESTOPS-7"}},
+            False,
+            "existing",
+            "TESTOPS-7",
+        ),
+    ],
+)
+def test_mark_broken_preview(
+    mongo_app, monkeypatch, agent, configured, outcome, key
+):
+    """The preview tells what marking the agent would do in Jira."""
+    app, mongo = mongo_app
+    monkeypatch.setenv("JIRA_BASE_URL", "https://jira.example.com/")
+    mongo.agents.insert_one({"name": "agent1", **agent})
+
+    with patch.object(tickets, "is_configured", return_value=configured):
+        output = app.get(
+            "/v2/agents/agent1/broken",
+            headers=get_access_token_header(
+                "user@example.com", ServerRoles.CONTRIBUTOR
+            ),
+        )
+
+    assert output.status_code == HTTPStatus.OK
+    assert output.json == {
+        "agent": "agent1",
+        "in_maintenance": False,
+        "jira": outcome,
+        "jira_space": agent.get("jira_space"),
+        "jira_host": "jira.example.com",
+        "jira_ticket": key,
+    }
+    assert "commanded_mode" not in mongo.agents.find_one({"name": "agent1"})
+
+
+def test_mark_broken_preview_agent_in_maintenance(mongo_app):
+    """The preview tells if the agent is already in maintenance."""
+    app, mongo = mongo_app
+    mongo.agents.insert_one(
+        {"name": "agent1", "commanded_mode": {"value": "maintenance"}}
+    )
+
+    output = app.get(
+        "/v2/agents/agent1/broken",
+        headers=get_access_token_header(
+            "user@example.com", ServerRoles.CONTRIBUTOR
+        ),
+    )
+
+    assert output.status_code == HTTPStatus.OK
+    assert output.json["in_maintenance"] is True
+
+
+def test_mark_broken_preview_missing_agent(mongo_app):
+    """Previewing an unknown agent returns 404."""
+    app, _ = mongo_app
+
+    output = app.get(
+        "/v2/agents/agent1/broken",
+        headers=get_access_token_header(
+            "user@example.com", ServerRoles.CONTRIBUTOR
+        ),
+    )
+
+    assert output.status_code == HTTPStatus.NOT_FOUND

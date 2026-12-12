@@ -19,7 +19,8 @@ import logging
 import os
 import threading
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from enum import Enum
 
 from flask import current_app, has_request_context, request
 from testflinger_common.enums import AgentMode, LogType, TestPhase
@@ -36,6 +37,11 @@ SERVER_CLIENT_ID = "testflinger-server"
 JOB_DEFINITION_FILENAME = "job_definition.yaml"
 PROVISION_OUTPUT_FILENAME = "provision-output.log"
 
+# Provision failures shown and reported when an agent is marked as broken
+BROKEN_FAILURES_DAYS = 7
+BROKEN_FAILURES_LIMIT = 10
+BROKEN_DESCRIPTION_MAX = 2000
+
 
 @dataclass(frozen=True)
 class MaintenanceReport:
@@ -47,6 +53,10 @@ class MaintenanceReport:
     details: list[str] = field(default_factory=list)
     links: list[dict] = field(default_factory=list)
     server_url: str | None = None
+    provision_failures: list[dict] = field(default_factory=list)
+    provision_failures_total: int | None = None
+    provision_failures_days: int | None = None
+    provision_failures_truncated: bool = False
 
 
 @dataclass(frozen=True)
@@ -133,6 +143,41 @@ def _job_details(job_id: str | None) -> JobDetails | None:
         return JobDetails(job_id=job_id)
 
 
+def _job_link(job_id: str, server_url: str | None) -> str:
+    """Return a link to a job on the server, or its id if unknown."""
+    if server_url:
+        return f"{server_url.rstrip('/')}/jobs/{job_id}"
+    return job_id
+
+
+def _failure_line(failure: dict, server_url: str | None) -> str:
+    """Describe a provision log entry of a failed provision."""
+    timestamp = failure.get("timestamp")
+    if isinstance(timestamp, datetime):
+        timestamp = timestamp.strftime("%Y-%m-%d %H:%M:%S")
+    line = (
+        f"- {timestamp or 'unknown time'}: "
+        f"job {_job_link(failure.get('job_id') or 'unknown', server_url)}, "
+        f"exit code {failure.get('exit_code')}"
+    )
+    detail = failure.get("detail")
+    return f"{line} ({detail})" if detail else line
+
+
+def _failures_header(report: MaintenanceReport) -> str:
+    """Describe how many of the agent's provision failures are listed."""
+    if report.provision_failures_total is None:
+        return "Recent provision failures:"
+    at_least = "at least " if report.provision_failures_truncated else ""
+    counts = (
+        f"{len(report.provision_failures)} of "
+        f"{at_least}{report.provision_failures_total}"
+    )
+    if report.provision_failures_days:
+        counts += f" in the last {report.provision_failures_days} days"
+    return f"Recent provision failures ({counts}):"
+
+
 def _ticket_description(
     agent_name: str,
     agent: dict,
@@ -140,11 +185,7 @@ def _ticket_description(
     job: JobDetails | None = None,
 ) -> str:
     """Build the ticket text from the agent record and its report."""
-    job_link = "none"
-    if job:
-        job_link = job.job_id
-        if report.server_url:
-            job_link = f"{report.server_url.rstrip('/')}/jobs/{job.job_id}"
+    job_link = _job_link(job.job_id, report.server_url) if job else "none"
     lines = [
         f"Agent: {agent_name}",
         f"Reported by: {report.client_id or 'N/A'}",
@@ -167,6 +208,12 @@ def _ticket_description(
         for link in links
         if link.get("url")
     )
+    if report.provision_failures:
+        lines.append(_failures_header(report))
+        lines.extend(
+            _failure_line(failure, report.server_url)
+            for failure in report.provision_failures
+        )
     return "\n".join(lines)
 
 
@@ -233,7 +280,8 @@ def open_maintenance_ticket(
     agent: dict | None = None,
     *,
     keep_pending_command: bool = False,
-) -> None:
+    changed_by: str = SERVER_CLIENT_ID,
+) -> bool:
     """Command an agent into maintenance and open a Jira ticket about it.
 
     Every reason to open a ticket ends with the agent in maintenance, so
@@ -248,6 +296,8 @@ def open_maintenance_ticket(
     :param agent: The agent record, if the caller already has it.
     :param keep_pending_command: If True, do nothing when a mode is
         already commanded, since someone is then handling the agent.
+    :param changed_by: Who the maintenance command is recorded as.
+    :return: True if a new ticket is being created.
     """
     if agent is None:
         agent = database.get_agent_info(agent_name) or {}
@@ -257,39 +307,50 @@ def open_maintenance_ticket(
             agent_name,
             AgentMode.MAINTENANCE.value,
             comment,
-            changed_by=SERVER_CLIENT_ID,
+            changed_by=changed_by,
         ):
             logger.info(
                 "Agent %s already has a commanded mode, skipping Jira ticket",
                 agent_name,
             )
-            return
+            return False
     else:
         database.set_agent_commanded_mode(
             agent_name,
             AgentMode.MAINTENANCE.value,
             comment,
-            changed_by=SERVER_CLIENT_ID,
+            changed_by=changed_by,
         )
+    return _start_ticket(agent_name, summary, report, agent)
+
+
+def _start_ticket(
+    agent_name: str, summary: str, report: MaintenanceReport, agent: dict
+) -> bool:
+    """Start creating a Jira ticket for an agent commanded into maintenance.
+
+    :return: True if a new ticket is being created.
+    """
     if not agent.get("jira_space"):
         logger.warning(
             "Agent %s has no jira_space, skipping Jira ticket", agent_name
         )
-        return
+        return False
     if not is_configured():
         logger.warning(
             "Jira is not configured, skipping Jira ticket for agent %s",
             agent_name,
         )
-        return
+        return False
     token = database.claim_agent_jira_ticket(agent_name)
     if token is None:
         logger.info("Agent %s already has a Jira ticket", agent_name)
-        return
+        return False
     if report.server_url is None and has_request_context():
         report = replace(report, server_url=request.url_root)
     app = current_app._get_current_object()  # noqa: SLF001
     _spawn(_create_ticket, app, agent_name, agent, summary, report, token)
+    return True
 
 
 def create_ticket_if_agent_self_maintenance(
@@ -496,3 +557,155 @@ def create_agent_ticket(
                 "Failed to attach files to Jira ticket %s", issue_key
             )
     return issue_key
+
+
+class BrokenJiraOutcome(str, Enum):
+    """What happened in Jira when an agent was marked as broken."""
+
+    CREATED = "created"
+    EXISTING = "existing"
+    NO_SPACE = "no_space"
+    NOT_CONFIGURED = "not_configured"
+
+
+class MarkBrokenError(Exception):
+    """An agent cannot be marked as broken."""
+
+
+class InvalidDescriptionError(MarkBrokenError):
+    """The description of the problem is missing or too long."""
+
+
+class AlreadyInMaintenanceError(MarkBrokenError):
+    """The agent is already in, or commanded into, maintenance."""
+
+
+class CommandPendingError(MarkBrokenError):
+    """The agent has not yet applied a mode someone else commanded."""
+
+
+def in_maintenance(agent: dict) -> bool:
+    """Return True if the agent is, or is commanded into, maintenance."""
+    return AgentMode.MAINTENANCE.value in (
+        (agent.get("mode") or {}).get("value"),
+        (agent.get("commanded_mode") or {}).get("value"),
+    )
+
+
+def recent_provision_failures(
+    agent_name: str,
+) -> tuple[list[dict], int, bool]:
+    """Return the agent's latest failed provisions, newest first.
+
+    Also return how many provisions failed in the whole time window, and
+    whether that count may be too low: if every retained provision log
+    entry is within the window, older ones in it may have been dropped.
+    """
+    now = datetime.now(tz=timezone.utc)
+    log = database.get_provision_log(
+        agent_name,
+        start_datetime=now - timedelta(days=BROKEN_FAILURES_DAYS),
+        stop_datetime=now,
+    )
+    failures = [entry for entry in log if entry.get("exit_code") != 0]
+    truncated = len(log) >= database.PROVISION_LOG_LIMIT
+    return failures[::-1][:BROKEN_FAILURES_LIMIT], len(failures), truncated
+
+
+def mark_agent_broken(
+    agent_name: str, agent: dict, description: str, reporter: str | None
+) -> tuple[BrokenJiraOutcome, str | None]:
+    """Command an agent into maintenance on a user's report it is broken.
+
+    A Jira ticket is opened with the description and the agent's recent
+    provision failures, unless one is already open or Jira can't be used.
+
+    :param agent_name: Agent reported as broken.
+    :param agent: The agent record.
+    :param description: The user's description of the problem.
+    :param reporter: Who reported the agent as broken.
+    :return: What happened in Jira, and the key of the agent's existing
+        ticket, if any.
+    :raises InvalidDescriptionError: If the description is empty or too
+        long.
+    :raises AlreadyInMaintenanceError: If the agent is already in, or
+        commanded into, maintenance.
+    :raises CommandPendingError: If the agent has not yet applied another
+        commanded mode.
+    """
+    description = description.strip()
+    if not description:
+        raise InvalidDescriptionError(
+            "A description is required to mark the agent as broken."
+        )
+    if len(description) > BROKEN_DESCRIPTION_MAX:
+        raise InvalidDescriptionError(
+            "The description must be at most "
+            f"{BROKEN_DESCRIPTION_MAX} characters."
+        )
+    if in_maintenance(agent):
+        raise AlreadyInMaintenanceError(
+            f"{agent_name} is already in maintenance."
+        )
+
+    failures, failures_total, failures_truncated = recent_provision_failures(
+        agent_name
+    )
+    report = MaintenanceReport(
+        client_id=reporter,
+        time=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        comment=f"Marked as broken by {reporter}: {description}",
+        provision_failures=failures,
+        provision_failures_total=failures_total,
+        provision_failures_days=BROKEN_FAILURES_DAYS,
+        provision_failures_truncated=failures_truncated,
+    )
+    # Set atomically so a command issued meanwhile is never overwritten
+    if not database.set_agent_commanded_mode_if_unset(
+        agent_name,
+        AgentMode.MAINTENANCE.value,
+        report.comment,
+        changed_by=reporter,
+    ):
+        if in_maintenance(database.get_agent_info(agent_name) or {}):
+            raise AlreadyInMaintenanceError(
+                f"{agent_name} is already in maintenance."
+            )
+        raise CommandPendingError(
+            f"{agent_name} has a pending command that it has not applied "
+            "yet; try again once it has."
+        )
+    if _start_ticket(
+        agent_name,
+        f"Agent {agent_name} was marked as broken",
+        report,
+        agent,
+    ):
+        return BrokenJiraOutcome.CREATED, None
+    # An existing ticket is reported even if Jira is no longer usable
+    if agent.get("jira_ticket"):
+        return BrokenJiraOutcome.EXISTING, agent["jira_ticket"].get("key")
+    if not agent.get("jira_space"):
+        return BrokenJiraOutcome.NO_SPACE, None
+    if not is_configured():
+        return BrokenJiraOutcome.NOT_CONFIGURED, None
+    # Another request claimed the ticket after the agent was read
+    return BrokenJiraOutcome.EXISTING, None
+
+
+def broken_jira_preview(
+    agent: dict,
+) -> tuple[BrokenJiraOutcome, str | None]:
+    """Return what marking the agent as broken would do in Jira.
+
+    :param agent: The agent record.
+    :return: The expected outcome, and the key of the agent's existing
+        ticket, if any.
+    """
+    if agent.get("jira_ticket"):
+        return BrokenJiraOutcome.EXISTING, agent["jira_ticket"].get("key")
+    if not agent.get("jira_space"):
+        return BrokenJiraOutcome.NO_SPACE, None
+    if not is_configured():
+        return BrokenJiraOutcome.NOT_CONFIGURED, None
+    return BrokenJiraOutcome.CREATED, None
