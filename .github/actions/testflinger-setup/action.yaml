@@ -5,6 +5,10 @@ inputs:
     description: The Testflinger server to use
     required: false
     default: testflinger.canonical.com
+  retries:
+    description: Number of times to retry setup if ping failed (0 = no retry)
+    required: false
+    default: "0"
 
 runs:
   using: composite
@@ -13,23 +17,57 @@ runs:
       shell: bash {0}  # allow curl to fail
       env:
         SERVER: https://${{ inputs.server }}
+        MAX_RETRIES: ${{ inputs.retries }}
         REQUEST_ID: ${{ github.run_id }}
       run: |
-        echo "::group::Test connection to Testflinger server"
-        STATUS=$(curl --stderr error.log -Ivw "%{http_code}\n" -o /dev/null $SERVER/v1/ -H "X-Request-ID: $REQUEST_ID")
-        ERROR=$?
-        if [ ! $ERROR -eq 0 ]; then
-          echo "Unable to ping Testflinger server at $SERVER"
-          cat error.log
-          exit $ERROR
-        elif [ ! $STATUS -eq 200 ]; then
-          echo "Failed server ping at $SERVER, error status: $STATUS"
-          cat error.log
-          exit $STATUS
-        else
-          echo "Successful server ping at $SERVER, status: $STATUS"
+
+        if ! [[ "$MAX_RETRIES" =~ ^(0|[1-9][0-9]*)$ ]]; then
+          echo "::error::'retries' must be a non-negative integer, got: $MAX_RETRIES"
+          exit 1
         fi
+
+        attempt=0
+        retry_delay=5
+        max_retry_delay=120  # Update the readme if you change this.
+
+        echo "::group::Test connection to Testflinger server"
+
+        while [ $attempt -le $MAX_RETRIES ]; do
+          # Log the attempts in the GitHub action summary. Use exponential
+          # backoff for subsequent attempts.
+          if [ $attempt -eq 0 ]; then
+            printf "::notice::Pinging Testflinger server '%s'\n" "$SERVER"
+          else
+            sleep $retry_delay
+            (( retry_delay = retry_delay * 2 > max_retry_delay ? max_retry_delay : retry_delay * 2 ))
+            printf "::notice::Ping retry %d/%d\n" $attempt $MAX_RETRIES
+          fi
+
+          # Guard with || so a failed curl does not abort under set -e
+          ERROR=0
+          STATUS=$(
+            curl --stderr error.log -Ivw "%{http_code}\n" \
+              -o /dev/null $SERVER/v1/ -H "X-Request-ID: $REQUEST_ID"
+          ) || ERROR=$?
+
+          (( attempt += 1 ))
+
+          if [ $ERROR -ne 0 ]; then
+            echo "Unable to ping Testflinger server at $SERVER"
+            cat error.log
+          elif [ "$STATUS" -ne 200 ]; then
+            echo "Failed server ping at $SERVER, error status: $STATUS"
+            cat error.log
+            ERROR="$STATUS"
+          else
+            echo "Successful server ping at $SERVER, status: $STATUS"
+            ERROR=0
+            break
+          fi
+        done
         echo "::endgroup::"
+
+        exit "$ERROR"
 
     - name: Install CLI prerequisites
       shell: bash
