@@ -36,7 +36,7 @@ from testflinger.owasp import OWASPLogger
 from testflinger.providers import ISODatetimeProvider
 from testflinger.views import views
 
-VANILLA_FRAMEWORK_VERSION = "4.59.0"  # renovate: vanilla-framework-latest
+VANILLA_FRAMEWORK_VERSION = "4.62.3"  # renovate: vanilla-framework-latest
 MAX_BODY_SIZE = 500  # MB
 
 
