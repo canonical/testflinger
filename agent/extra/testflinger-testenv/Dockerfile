@@ -24,8 +24,9 @@ FROM ${BASE_IMAGE}
 ENV container=docker
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
     --no-install-recommends \
-    ca-certificates curl git jq lsb-release openssh-client pipx python3-pip \
-    python3-requests python3-venv sudo sshpass wget \
+    ca-certificates curl gettext-base git jq lsb-release openssh-client \
+    pipx python3-pip python3-requests python3-setuptools python3-venv \
+    sudo sshpass wget \
     && rm -rf /var/lib/apt/lists/*
 # System-wide uv: usable by `ubuntu` and via `sudo uv`
 RUN PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install uv
