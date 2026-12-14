@@ -98,22 +98,4 @@
     </form>
   </section>
 </div>
-<script>
-  (function () {
-    var form = document.getElementById('broken-form');
-    var text = document.getElementById('broken-description');
-    text.addEventListener('input', function () {
-      text.setCustomValidity('');
-    });
-    form.addEventListener('submit', function (event) {
-      if (!text.value.trim()) {
-        event.preventDefault();
-        text.setCustomValidity('Please describe the issue.');
-        text.reportValidity();
-        return;
-      }
-      form.querySelector('[type=submit]').disabled = true;
-    });
-  })();
-</script>
 {{ render_modal_js() }}
