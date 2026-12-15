@@ -29,7 +29,7 @@ inputs:
     description: Secret key for jobs requiring authentication
     required: false
   retries:
-    description: Number of times to retry submitting the job if it failed before reaching the test phase (0 = no retry)
+    description: "Retries for the server ping, and for jobs that fail before the test phase. Job retries require poll: true (0 = no retry)"
     required: false
     default: "0"
 outputs:
@@ -46,6 +46,7 @@ runs:
       uses: $/.github/actions/testflinger-setup
       with:
         server: ${{ inputs.server }}
+        retries: ${{ inputs.retries }}
 
     - name: Create job file, if required
       id: create-job-file
@@ -147,7 +148,7 @@ runs:
 
           if [[ "$POLL" != "true" ]]; then
             if [[ "$MAX_RETRIES" -gt 0 ]]; then
-              echo "::warning::retries has no effect when poll is false"
+              echo "::warning::job retries have no effect when poll is false"
             fi
             break
           fi
