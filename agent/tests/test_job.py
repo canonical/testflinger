@@ -13,12 +13,14 @@ import requests_mock as rmock
 from testflinger_common.enums import JobState, TestEvent, TestPhase
 
 import testflinger_agent
+from testflinger_agent import job as job_module
 from testflinger_agent.client import TestflingerClient as _TestflingerClient
 from testflinger_agent.errors import TFServerError
 from testflinger_agent.handlers import FileLogHandler
 from testflinger_agent.job import (
     TestflingerJob as _TestflingerJob,
 )
+from testflinger_agent.masking import Masker
 from testflinger_agent.runner import CommandRunner
 from testflinger_agent.schema import validate
 from testflinger_agent.stop_condition_checkers import (
@@ -593,6 +595,116 @@ class TestJob:
         assert match is not None
         first, second = match.groups()
         assert first == second
+
+    @staticmethod
+    def mask(value):
+        return f"**{Masker.hash(value)[:6]}**"
+
+    def masked_output(self, client, tmp_path, secrets, text):
+        """Post text through the runner built for the given secrets."""
+        job = _TestflingerJob(
+            {"test_data": {"secrets": dict(secrets)}}, client
+        )
+        runner = job.get_runner(tmp_path, TestPhase.TEST)
+        out = []
+        runner.register_output_handler(out.append)
+        runner.post_output(text)
+        return "".join(out)
+
+    @pytest.mark.parametrize(
+        "secret",
+        [
+            "dGVzdCtzZWNyZXQvdG9rZW4+PQ==",
+            "a+b",
+            "a/b",
+            "a=b",
+            "a.c",
+            "x*",
+            "(abc",
+            "[abc",
+            "back\\slash",
+            "a|b",
+            "user:pa(ss|w*rd",
+        ],
+    )
+    def test_secret_metacharacters_masked_literally(
+        self, client, tmp_path, secret
+    ):
+        text = f"before {secret} after\nend\n"
+        out = self.masked_output(client, tmp_path, {"A": secret}, text)
+        assert out == f"before {self.mask(secret)} after\nend\n"
+
+    @pytest.mark.parametrize(
+        ("secret", "text"),
+        [
+            ("a.c", "abc\n"),
+            ("x*", "xxx\n"),
+            ("a|b", "a b\n"),
+            ("a+b", "aab\n"),
+            ("[abc]", "a\n"),
+        ],
+    )
+    def test_secret_regex_near_miss_not_masked(
+        self, client, tmp_path, secret, text
+    ):
+        out = self.masked_output(client, tmp_path, {"A": secret}, text)
+        assert out == text
+
+    def test_secret_prefix_of_longer_secret(self, client, tmp_path):
+        secrets = {"A": "token", "B": "token-extended"}
+        out = self.masked_output(
+            client, tmp_path, secrets, "token-extended token\n"
+        )
+        assert out == f"{self.mask('token-extended')} {self.mask('token')}\n"
+
+    def test_some_empty_secrets_mask_nothing_else(self, client, tmp_path):
+        out = self.masked_output(
+            client, tmp_path, {"A": "", "B": "s3cret"}, "x s3cret y\n"
+        )
+        assert out == f"x {self.mask('s3cret')} y\n"
+
+    def test_secret_patterns(self):
+        assert job_module.secret_patterns(["ab", "", "a.b.c", "ab", "a+"]) == [
+            "a\\.b\\.c",
+            "ab",
+            "a\\+",
+        ]
+
+    def test_invalid_regex_secret_end_to_end(
+        self, client, tmp_path, requests_mock
+    ):
+        requests_mock.post(rmock.ANY, status_code=HTTPStatus.OK)
+        requests_mock.get(rmock.ANY, json={}, status_code=HTTPStatus.OK)
+        job_data = {
+            "test_data": {
+                "secrets": {"SECRET": "pa(ss"},
+                "test_cmds": "printf '%s' \"$SECRET\"",
+            },
+        }
+        log_data = self.run_testcmds(job_data, client, tmp_path)
+        assert self.mask("pa(ss") in log_data
+        assert "pa(ss" not in log_data
+
+    def test_all_empty_secrets_end_to_end(
+        self, client, tmp_path, requests_mock
+    ):
+        requests_mock.post(rmock.ANY, status_code=HTTPStatus.OK)
+        requests_mock.get(rmock.ANY, json={}, status_code=HTTPStatus.OK)
+        job = _TestflingerJob(
+            {"test_data": {"secrets": {"A": "", "B": ""}}}, client
+        )
+        runner = job.get_runner(tmp_path, TestPhase.TEST)
+        assert type(runner) is CommandRunner
+
+        job_data = {
+            "test_data": {
+                "secrets": {"A": "", "B": ""},
+                "test_cmds": "printf '%s' \"plain output $A$B\"",
+            },
+        }
+        log_data = self.run_testcmds(job_data, client, tmp_path)
+        assert "plain output " in log_data
+        assert not re.search(r"\*\*[0-9a-f]{6}\*\*", log_data)
 
     def test_serial_log_to_endpoint(self, client, tmp_path, requests_mock):
         """
