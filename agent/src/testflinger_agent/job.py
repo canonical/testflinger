@@ -14,10 +14,11 @@
 
 import json
 import logging
+import re
 import signal
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, List, Optional
 
 from testflinger_common.enums import JobState, TestEvent, TestPhase
 
@@ -40,6 +41,18 @@ from testflinger_agent.stop_condition_checkers import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def secret_patterns(values: Iterable[str]) -> List[str]:
+    """Build literal masking patterns from secret values.
+
+    Empty values are dropped because an empty pattern matches everywhere.
+    Patterns are ordered longest first because regex alternation takes the
+    first alternative that matches, so a secret that is a prefix of another
+    would otherwise leave the rest of the longer secret visible.
+    """
+    unique = dict.fromkeys(value for value in values if value)
+    return [re.escape(v) for v in sorted(unique, key=len, reverse=True)]
 
 
 class TestflingerJob:
@@ -81,12 +94,15 @@ class TestflingerJob:
         # remove phase secrets from the job data
         del self.job_data[f"{phase}_data"]["secrets"]
 
+        patterns = secret_patterns(secrets.values())
+        if not patterns:
+            # e.g. all secrets expired and arrived empty: nothing to mask
+            return CommandRunner(cwd=rundir, env=environment)
+
         return MaskingCommandRunner(
             cwd=rundir,
             env=environment,
-            masker=Masker(
-                patterns=list(secrets.values()), hash_length=self._hash_length
-            ),
+            masker=Masker(patterns=patterns, hash_length=self._hash_length),
         )
 
     def run_test_phase(self, phase, rundir: Path):
