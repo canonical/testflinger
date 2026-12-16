@@ -49,6 +49,9 @@ DEFAULT_EXPIRATION = 60 * 60 * 24 * 7  # 7 days
 OUTPUT_EXPIRATION = 60 * 60 * 4  # 4 hours
 ACCOUNT_DELETE_EXPIRATION = 60 * 60 * 24 * 90  # 90 days
 
+# Number of most recent entries kept in each agent's provision log
+PROVISION_LOG_LIMIT = 100
+
 mongo = PyMongo()
 logger = logging.getLogger(__name__)
 
@@ -1486,26 +1489,22 @@ def upsert_agent_document(
     #  - Otherwise, retain any pending commanded mode for next cycle.
 
     # Agent adopted the commanded mode; clear the command
-    if (
+    acknowledged = (
         reported_mode
         and commanded_mode
         and reported_mode == commanded_mode
         and commanded_mode != AgentMode.RESTART.value
-    ):
-        unset.append("commanded_mode")
-
-    # The Jira ticket claim lasts until the agent is back online
-    if reported_mode == AgentMode.ONLINE.value:
-        unset.append("jira_ticket")
+    )
 
     # Agent is restarting; preserve restoration target, favor exiting command
     # if the command has not yet been ack'ed.
+    restore_target = None
     if (
         reported_mode == AgentMode.RESTART.value
         and current_mode
         and commanded_mode in (None, AgentMode.RESTART.value)
     ):
-        data["commanded_mode"] = {
+        restore_target = {
             "value": current_mode,
             "changed_at": updated_at,
             "changed_by": changed_by,
@@ -1560,6 +1559,19 @@ def upsert_agent_document(
             },
         }
 
+    # The Jira ticket claim lasts until the agent is back online. A busy
+    # agent keeps reporting online until its job ends, so a pending
+    # maintenance command keeps the claim. It is checked at write time,
+    # so a maintenance command issued since the read keeps its claim.
+    if reported_mode == AgentMode.ONLINE.value:
+        mongo.db.agents.update_one(
+            {
+                "name": agent_name,
+                "commanded_mode.value": {"$ne": AgentMode.MAINTENANCE.value},
+            },
+            {"$unset": {"jira_ticket": ""}},
+        )
+
     # Build aggregation pipeline for mode/state conditional updates
     pipeline = [{"$set": set_fields}]
 
@@ -1574,6 +1586,25 @@ def upsert_agent_document(
         mongo.db.agents.update_one(
             {"name": agent_name},
             {"$unset": dict.fromkeys(unset, "")},
+        )
+
+    # The commanded mode may have changed since it was read, e.g. an agent
+    # marked as broken, so only touch it if it is still the one read.
+    if acknowledged:
+        mongo.db.agents.update_one(
+            {"name": agent_name, "commanded_mode.value": commanded_mode},
+            {"$unset": {"commanded_mode": ""}},
+        )
+    if restore_target:
+        mongo.db.agents.update_one(
+            {
+                "name": agent_name,
+                "$or": [
+                    {"commanded_mode": {"$exists": False}},
+                    {"commanded_mode.value": AgentMode.RESTART.value},
+                ],
+            },
+            {"$set": {"commanded_mode": restore_target}},
         )
 
     # Handle log separately using dict-based $push (not pipeline-compatible)
@@ -1813,7 +1844,10 @@ def update_agent_provision_log(agent_name, json_data) -> bool:
     update_operation = {
         "$set": json_data,
         "$push": {
-            "provision_log": {"$each": [json_data], "$slice": -100},
+            "provision_log": {
+                "$each": [json_data],
+                "$slice": -PROVISION_LOG_LIMIT,
+            },
         },
     }
     mongo.db.provision_logs.update_one(

@@ -22,6 +22,8 @@ RETRYABLE_STATUS_CODES = (502, 503, 504)
 
 DEFAULT_RESERVE_TIMEOUT = 3600
 DEFAULT_SECRET_EXPIRATION = 60 * 60 * 24 * 365  # year in seconds
+# Mirrors the server limit for a mark-broken description
+MARK_BROKEN_DESCRIPTION_MAX = 2000
 
 EVENTS_CHOICES = [
     "event_name",

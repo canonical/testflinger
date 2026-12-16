@@ -51,6 +51,11 @@ def issue_url(issue_key: str) -> str | None:
     return f"{base_url.rstrip('/')}/browse/{issue_key}"
 
 
+def jira_host() -> str | None:
+    """Return the host name of the Jira site, if it is set."""
+    return urlparse(os.environ.get("JIRA_BASE_URL", "")).netloc or None
+
+
 def text_to_adf(text: str) -> dict:
     """Convert plain text to an Atlassian Document Format document.
 

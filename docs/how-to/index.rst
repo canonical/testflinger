@@ -17,6 +17,7 @@ Work with jobs via Testflinger CLI
     reserve-job
     search-job
     list-agents
+    mark-agent-broken
     job-priority
     authentication
     use-secrets

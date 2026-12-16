@@ -28,6 +28,8 @@ from testflinger_common.enums import AgentMode, ServerRoles
 from testflinger import database, jira
 from testflinger.api.auth import authenticate, require_role
 from testflinger.api.v2 import schemas, v2
+from testflinger.jira import tickets
+from testflinger.jira.client import jira_host
 
 
 def _attach_restricted_to(agents: list[dict]) -> None:
@@ -206,3 +208,83 @@ def agents_patch_commanded_mode(agent_name, json_data):
         changed_by=g.client_id,
     )
     return "", HTTPStatus.NO_CONTENT
+
+
+@v2.get("/agents/<agent_name>/broken")
+@authenticate
+@require_role(ServerRoles.ADMIN, ServerRoles.MANAGER, ServerRoles.CONTRIBUTOR)
+@v2.output(schemas.MarkBrokenPreviewOut)
+@v2.doc(responses={404: "Agent not found"})
+def agents_mark_broken_preview(agent_name):
+    """Preview what marking an agent as broken would do.
+
+    Tells whether the agent is already in maintenance and, like the
+    "Mark as Broken" dialog of the web UI, what would happen in Jira.
+
+    Returns 404 if the agent does not exist.
+    """
+    agent = database.get_agent_info(agent_name)
+    if not agent:
+        abort(HTTPStatus.NOT_FOUND, message="Agent not found")
+
+    outcome, ticket_key = tickets.broken_jira_preview(agent)
+    return {
+        "agent": agent_name,
+        "in_maintenance": tickets.in_maintenance(agent),
+        "jira": outcome.value,
+        "jira_space": agent.get("jira_space"),
+        "jira_host": jira_host(),
+        "jira_ticket": ticket_key,
+    }
+
+
+@v2.post("/agents/<agent_name>/broken")
+@authenticate
+@require_role(ServerRoles.ADMIN, ServerRoles.MANAGER, ServerRoles.CONTRIBUTOR)
+@v2.input(schemas.MarkBrokenIn, location="json")
+@v2.output(schemas.MarkBrokenOut)
+@v2.doc(
+    responses={
+        400: "Empty or too long description",
+        404: "Agent not found",
+        409: "Agent already in maintenance or has a pending command",
+    }
+)
+def agents_mark_broken(agent_name, json_data):
+    """Report an agent as broken.
+
+    The agent is commanded into maintenance and, if it has a Jira space and
+    Jira is configured, a ticket is opened in the background with the
+    description and the agent's recent provision failures. This is the API
+    counterpart of the "Mark as Broken" button of the web UI.
+
+    Returns 400 if the stripped description is empty or too long, 404 if
+    the agent does not exist and 409 if it is already in, or commanded
+    into, maintenance, or has not yet applied another commanded mode.
+    """
+    agent = database.get_agent_info(agent_name)
+    if not agent:
+        abort(HTTPStatus.NOT_FOUND, message="Agent not found")
+
+    # Without OIDC, anonymous callers have no client id
+    reporter = g.client_id or "anonymous"
+    try:
+        outcome, ticket_key = tickets.mark_agent_broken(
+            agent_name, agent, json_data["description"], reporter
+        )
+    except tickets.InvalidDescriptionError as error:
+        abort(HTTPStatus.BAD_REQUEST, message=str(error))
+    except (
+        tickets.AlreadyInMaintenanceError,
+        tickets.CommandPendingError,
+    ) as error:
+        abort(HTTPStatus.CONFLICT, message=str(error))
+
+    return {
+        "agent": agent_name,
+        "commanded_mode": AgentMode.MAINTENANCE.value,
+        "jira": outcome.value,
+        "jira_space": agent.get("jira_space"),
+        "jira_host": jira_host(),
+        "jira_ticket": ticket_key,
+    }

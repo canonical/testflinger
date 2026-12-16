@@ -98,6 +98,10 @@
   "/v1/statistics/jobs/totals": {
     "GET": ["ADMIN","MANAGER","CONTRIBUTOR"]
   },
+  "/v2/agents/<agent_name>/broken": {
+    "GET": ["ADMIN","MANAGER","CONTRIBUTOR"],
+    "POST": ["ADMIN","MANAGER","CONTRIBUTOR"]
+  },
   "/v2/agents/<agent_name>/commanded_mode": {
     "PATCH": ["ADMIN"]
   },
