@@ -12,6 +12,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>
 
+import codecs
 import fcntl
 import logging
 import os
@@ -23,7 +24,7 @@ import time
 from collections import defaultdict
 from enum import Enum
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Iterable, List, Optional, Tuple
 
 from testflinger_common.enums import TestEvent
 
@@ -56,6 +57,11 @@ class CommandRunner:
         self.cwd = cwd
         self.env = os.environ.copy()
         self.events = defaultdict(list)
+        # keeps an incomplete multi-byte character at the end of a read
+        # until the rest of it arrives with the next read
+        self.decoder = codecs.getincrementaldecoder(sys.stdout.encoding)(
+            errors="replace"
+        )
         if env:
             self.env.update(
                 {k: str(v) for k, v in env.items() if isinstance(v, str)}
@@ -91,14 +97,14 @@ class CommandRunner:
                 return event, detail
         return None, ""
 
-    def check_and_post_output(self):
+    def check_and_post_output(self, final: bool = False):
         raw_output = self.process.stdout.read()
-        if not raw_output:
-            return
-        self.post_event(RunnerEvents.OUTPUT_RECEIVED)
-
-        output = raw_output.decode(sys.stdout.encoding, errors="replace")
-        self.post_output(output)
+        if raw_output:
+            self.post_event(RunnerEvents.OUTPUT_RECEIVED)
+        # on the final read, incomplete characters are decoded as well
+        output = self.decoder.decode(raw_output or b"", final=final)
+        if output:
+            self.post_output(output)
 
     def run_command_thread(self, cmd: str):
         self.process = subprocess.Popen(
@@ -149,7 +155,7 @@ class CommandRunner:
 
         # Check for any final output before exiting
         run_cmd_thread.join()
-        self.check_and_post_output()
+        self.check_and_post_output(final=True)
         self.cleanup()
         if stop_reason == "":
             stop_reason = get_stop_reason(self.process.returncode, "")
@@ -158,16 +164,70 @@ class CommandRunner:
 
 
 class MaskingCommandRunner(CommandRunner):
-    """A CommandRunner that masks sensitive information in the output."""
+    """
+    A CommandRunner that masks sensitive information in the output.
 
-    def __init__(self, *args, masker: Masker, **kwargs):
+    The output is read in chunks, so a secret can be split between two
+    chunks. Then neither part matches, and both parts are posted unmasked.
+    To prevent this, when a chunk ends with the beginning of a secret, that
+    end is held back and posted together with the next chunk.
+    """
+
+    def __init__(
+        self,
+        *args,
+        masker: Masker,
+        secrets: Iterable[str] = (),
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.masker = masker
+        self._secrets = [secret for secret in secrets if secret]
+        # the end of the output that is not posted yet,
+        # because it can be the beginning of a secret
+        self._held_back = ""
+
+    def _secret_beginning_length(self, text: str) -> int:
+        """
+        Return the length of the longest end of `text` that is also the
+        beginning of a secret (but not the complete secret), or 0 if none.
+        """
+        return max(
+            (
+                length
+                for secret in self._secrets
+                for length in range(1, len(secret))
+                if text.endswith(secret[:length])
+            ),
+            default=0,
+        )
 
     def post_output(self, data: str):
-        # mask sensitive information before posting output data
-        data = self.masker.apply(data)
-        super().post_output(data)
+        text = self._held_back + data
+        # the number of characters at the start of `text` that are safe to
+        # mask and post now; the rest is held back
+        safe_length = len(text) - self._secret_beginning_length(text)
+        # do not split a complete secret: post all of it now
+        for match in self.masker.pattern.finditer(text):
+            if match.start() >= safe_length:
+                break
+            safe_length = max(safe_length, match.end())
+        self._held_back = text[safe_length:]
+        if safe_length > 0:
+            super().post_output(self.masker.apply(text[:safe_length]))
+
+    def flush_output(self):
+        """Mask and post the held back text, when no more output follows."""
+        if self._held_back:
+            text, self._held_back = self._held_back, ""
+            super().post_output(self.masker.apply(text))
+
+    def run(self, cmd: str) -> Tuple[int, Optional[TestEvent], str]:
+        # flush on every exit: normal end, stop condition or error
+        try:
+            return super().run(cmd)
+        finally:
+            self.flush_output()
 
 
 def get_stop_reason(returncode: int, stop_reason: str) -> str:

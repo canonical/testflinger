@@ -103,6 +103,7 @@ class TestflingerJob:
             cwd=rundir,
             env=environment,
             masker=Masker(patterns=patterns, hash_length=self._hash_length),
+            secrets=secrets.values(),
         )
 
     def run_test_phase(self, phase, rundir: Path):
