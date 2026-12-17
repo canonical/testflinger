@@ -557,7 +557,10 @@ class TestClient:
         expected_event_name_list = [
             phase.value + postfix
             for phase in TestPhase
-            for postfix in ["_start", "_success"]
+            for postfix in [
+                "_start",
+                "_skipped" if phase == TestPhase.PROVISION else "_success",
+            ]
         ]
         expected_event_name_list.insert(0, "job_start")
         expected_event_name_list.append("job_end")
@@ -725,6 +728,40 @@ class TestClient:
             job_id,
             1,
             TestEvent.PROVISION_FAIL,
+        )
+        with patch.object(
+            agent.client, "post_provision_log"
+        ) as mock_post_provision_log:
+            agent.process_jobs()
+            mock_post_provision_log.assert_called_with(*expected_log_params)
+
+    @pytest.mark.parametrize(
+        "extra_job_data",
+        [{}, {"provision_data": {"skip": True}}],
+    )
+    def test_post_provision_log_skipped(
+        self, agent, requests_mock, extra_job_data
+    ):
+        """Ensure skipped provision phase posts provision_skipped status."""
+        self.config["provision_command"] = "echo provision1"
+        job_id = str(uuid.uuid1())
+        fake_job_data = {
+            "job_id": job_id,
+            "job_queue": "test",
+            **extra_job_data,
+        }
+        requests_mock.get(
+            "http://127.0.0.1:8000/v1/job?queue=test",
+            [{"text": json.dumps(fake_job_data)}, {"text": "{}"}],
+        )
+        requests_mock.get(
+            f"http://127.0.0.1:8000/v1/agents/data/{self.config['agent_id']}",
+            json={"state": AgentState.WAITING, "restricted_to": {}},
+        )
+        expected_log_params = (
+            job_id,
+            0,
+            TestEvent.PROVISION_SKIPPED,
         )
         with patch.object(
             agent.client, "post_provision_log"

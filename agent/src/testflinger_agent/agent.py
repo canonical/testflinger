@@ -407,6 +407,7 @@ class TestflingerAgent:
                     event_emitter.emit_event(TestEvent(f"{phase}_start"))
                     # Register start time to measure phase duration
                     phase_start = time.time()
+                    phase_skipped = job.should_skip_phase(phase)
                     exit_code, exit_event, exit_reason = job.run_test_phase(
                         phase, rundir
                     )
@@ -451,6 +452,8 @@ class TestflingerAgent:
                             exit_event = TestEvent(f"{phase}_fail")
                         detail = parse_error_logs(error_log_path, phase)
                         self.metrics_handler.report_job_failure(phase)
+                    elif phase == TestPhase.PROVISION and phase_skipped:
+                        exit_event = TestEvent.PROVISION_SKIPPED
                     else:
                         exit_event = TestEvent(f"{phase}_success")
                     event_emitter.emit_event(exit_event, detail)

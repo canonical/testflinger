@@ -34,7 +34,7 @@ from markupsafe import Markup
 from pygments import highlight as pygments_highlight
 from pygments.formatters import HtmlFormatter
 from pygments.lexers import BashLexer, YamlLexer
-from testflinger_common.enums import AgentMode, ServerRoles
+from testflinger_common.enums import AgentMode, ServerRoles, TestEvent
 
 from testflinger import database
 from testflinger.jira.client import issue_url
@@ -260,17 +260,22 @@ def agent_detail(agent_id):
         stop_datetime=stop_datetime,
     )
 
-    if agent_info["provision_log"]:
+    provision_entries = [
+        entry
+        for entry in agent_info["provision_log"]
+        if entry.get("detail") != TestEvent.PROVISION_SKIPPED
+    ]
+    if provision_entries:
         agent_info["provision_success_rate"] = int(
             100
             * len(
                 [
                     entry
-                    for entry in agent_info["provision_log"]
+                    for entry in provision_entries
                     if entry["exit_code"] == 0
                 ]
             )
-            / len(agent_info["provision_log"])
+            / len(provision_entries)
         )
     else:
         # Avoid division by zero

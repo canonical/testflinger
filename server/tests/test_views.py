@@ -1442,6 +1442,71 @@ def test_agent_detail_provision_log_with_client_id(testapp):
     assert "client-B" in html
 
 
+def test_agent_detail_provision_success_rate_excludes_skipped(testapp):
+    """Test that skipped provisions do not inflate provision success rate."""
+    mongo = mongomock.MongoClient()
+    mongo.db.agents.insert_one(
+        {
+            "name": "agent1",
+            "updated_at": datetime.now(tz=timezone.utc),
+        }
+    )
+    now = datetime.now(tz=timezone.utc)
+    provision_log = [
+        {
+            "job_id": str(uuid.uuid4()),
+            "exit_code": 0,
+            "detail": "provision_success",
+            "timestamp": now,
+        },
+        {
+            "job_id": str(uuid.uuid4()),
+            "exit_code": 1,
+            "detail": "provision_fail",
+            "timestamp": now,
+        },
+        {
+            "job_id": str(uuid.uuid4()),
+            "exit_code": 0,
+            "detail": "provision_skipped",
+            "timestamp": now,
+        },
+        {
+            "job_id": str(uuid.uuid4()),
+            "exit_code": 0,
+            "detail": "provision_skipped",
+            "timestamp": now,
+        },
+    ]
+
+    with (
+        patch("testflinger.database.mongo", mongo),
+        patch(
+            "testflinger.views.database.get_provision_log",
+            return_value=provision_log,
+        ),
+    ):
+        with testapp.test_request_context():
+            html = str(agent_detail("agent1"))
+
+    assert "50%" in html
+    assert "p-icon--information" in html
+    assert "provision_skipped" in html
+
+    only_skipped = [provision_log[2]]
+    with (
+        patch("testflinger.database.mongo", mongo),
+        patch(
+            "testflinger.views.database.get_provision_log",
+            return_value=only_skipped,
+        ),
+    ):
+        with testapp.test_request_context():
+            html_only_skipped = str(agent_detail("agent1"))
+
+    assert "0%" in html_only_skipped
+
+
 def test_parse_utc_date_valid():
     """Test that a valid date string parses to a tz-aware UTC datetime."""
     assert _parse_utc_date("2026-01-15") == datetime(

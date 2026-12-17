@@ -89,6 +89,24 @@ class TestflingerJob:
             ),
         )
 
+    def should_skip_phase(self, phase) -> bool:
+        """Return whether the specified phase will be skipped."""
+        if not self.client.config.get(f"{phase}_command"):
+            return True
+        if phase in (
+            "provision",
+            "firmware_update",
+            "test",
+            "allocate",
+            "reserve",
+        ):
+            phase_data = self.job_data.get(f"{phase}_data")
+            if not phase_data:
+                return True
+            if isinstance(phase_data, dict) and phase_data.get("skip", False):
+                return True
+        return False
+
     def run_test_phase(self, phase, rundir: Path):
         """Run the specified test phase in rundir.
 

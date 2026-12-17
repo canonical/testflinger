@@ -3090,3 +3090,39 @@ def test_agents_post_invalid_links(mongo_app, agent_auth_header, links):
     assert "links" in output.json["detail"]["json"]
     # The whole payload is rejected, not just the links field
     assert mongo.agents.find_one({"name": agent_name}) is None
+
+
+def test_provision_skipped_does_not_reset_streak(mongo_app, agent_auth_header):
+    """Test that provision_skipped does not alter provision streak counts."""
+    app, mongo = mongo_app
+    agent_name = "agent1"
+    mongo.agents.insert_one({"name": agent_name})
+
+    resp_fail = app.post(
+        f"/v1/agents/provision_logs/{agent_name}",
+        json={
+            "job_id": str(uuid.uuid4()),
+            "exit_code": 1,
+            "detail": "provision_fail",
+        },
+        headers=agent_auth_header,
+    )
+    assert resp_fail.status_code == HTTPStatus.OK
+
+    resp_skip = app.post(
+        f"/v1/agents/provision_logs/{agent_name}",
+        json={
+            "job_id": str(uuid.uuid4()),
+            "exit_code": 0,
+            "detail": "provision_skipped",
+        },
+        headers=agent_auth_header,
+    )
+    assert resp_skip.status_code == HTTPStatus.OK
+
+    agent = mongo.agents.find_one({"name": agent_name})
+    assert agent["provision_streak_type"] == "fail"
+    assert agent["provision_streak_count"] == 1
+    log_doc = mongo.provision_logs.find_one({"name": agent_name})
+    assert len(log_doc["provision_log"]) == 2
+    assert log_doc["provision_log"][1]["detail"] == "provision_skipped"

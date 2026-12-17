@@ -32,6 +32,7 @@ from testflinger_common.enums import (
     AgentState,
     LogType,
     ServerRoles,
+    TestEvent,
     TestPhase,
 )
 
@@ -1828,17 +1829,22 @@ def update_agent_provision_log(agent_name, json_data) -> bool:
 
     found = False
     if agent:
-        prev_provision_streak_type = agent.get("provision_streak_type", "")
-        prev_provision_streak_count = agent.get("provision_streak_count", 0)
+        if json_data.get("detail") != TestEvent.PROVISION_SKIPPED:
+            prev_provision_streak_type = agent.get("provision_streak_type", "")
+            prev_provision_streak_count = agent.get(
+                "provision_streak_count", 0
+            )
 
-        agent["provision_streak_type"] = (
-            "fail" if json_data["exit_code"] != 0 else "pass"
-        )
-        if agent["provision_streak_type"] == prev_provision_streak_type:
-            agent["provision_streak_count"] = prev_provision_streak_count + 1
-        else:
-            agent["provision_streak_count"] = 1
-        mongo.db.agents.update_one({"name": agent_name}, {"$set": agent})
+            agent["provision_streak_type"] = (
+                "fail" if json_data["exit_code"] != 0 else "pass"
+            )
+            if agent["provision_streak_type"] == prev_provision_streak_type:
+                agent["provision_streak_count"] = (
+                    prev_provision_streak_count + 1
+                )
+            else:
+                agent["provision_streak_count"] = 1
+            mongo.db.agents.update_one({"name": agent_name}, {"$set": agent})
         found = True
     return found
 
