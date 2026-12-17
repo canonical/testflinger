@@ -148,7 +148,13 @@
             </td>
             <td>{{ log.submitted_by or "" }}</td>
             <td class="u-align--right p-table__cell--icon-placeholder">
-              <i class="{{ 'p-icon--success' if log.exit_code==0 else 'p-icon--error' }}"></i>{{ log.exit_code }}
+              {% if log.detail == 'provision_skipped' %}
+                <i class="p-icon--information"></i>{{ log.exit_code }}
+              {% elif log.exit_code == 0 %}
+                <i class="p-icon--success"></i>{{ log.exit_code }}
+              {% else %}
+                <i class="p-icon--error"></i>{{ log.exit_code }}
+              {% endif %}
             </td>
             <td>{{ log.detail }}</td>
           </tr>

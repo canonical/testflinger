@@ -174,6 +174,7 @@ class TestEvent(StrEnum):
 
     SETUP_SUCCESS = "setup_success"
     PROVISION_SUCCESS = "provision_success"
+    PROVISION_SKIPPED = "provision_skipped"
     FIRMWARE_UPDATE_SUCCESS = "firmware_update_success"
     TEST_SUCCESS = "test_success"
     ALLOCATE_SUCCESS = "allocate_success"
