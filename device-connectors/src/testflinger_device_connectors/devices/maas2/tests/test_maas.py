@@ -19,6 +19,7 @@ import logging
 import subprocess
 import textwrap
 from collections import namedtuple
+from itertools import chain, repeat
 from unittest.mock import patch
 
 import pytest
@@ -964,3 +965,37 @@ def test_deploy_node_raises_on_failed_deployment_status(
 
     assert "Failed Deployment" in caplog.text
     mock_get_info.assert_called()
+
+
+@patch("time.sleep")
+@patch.object(Maas2, "get_deployment_information", return_value="install log")
+@patch.object(Maas2, "node_status")
+@patch.object(Maas2, "get_current_installation_id", return_value=None)
+@patch.object(Maas2, "run_maas_cmd_with_retry")
+@patch.object(Maas2, "set_flat_storage_layout")
+@patch.object(Maas2, "recover")
+def test_deploy_node_raises_when_machine_is_released(
+    mock_recover,
+    mock_flat_storage,
+    mock_run_cmd,
+    mock_installation_id,
+    mock_node_status,
+    mock_get_info,
+    mock_sleep,
+    mock_config_file,
+):
+    """Test deploy_node stops waiting once the machine is back to 'Ready'."""
+    job_json = mock_config_file.parent / "job.json"
+    job_json.write_text(json.dumps({}))
+
+    maas2 = Maas2(config=mock_config_file, job_data=job_json)
+    # "Ready" before the deployment starts, then released while deploying
+    mock_node_status.side_effect = chain(
+        ["Ready", "Deploying"], repeat("Ready")
+    )
+
+    with pytest.raises(ProvisioningError, match="released in MAAS"):
+        maas2.deploy_node()
+
+    # One minute "Deploying", then stop at the first "Ready"
+    assert mock_sleep.call_count == 2
