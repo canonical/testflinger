@@ -486,6 +486,14 @@ class Maas2:
                 )
                 raise ProvisioningError(exception_msg)
 
+            if status == "Ready":
+                # Released outside of this job: nothing left to wait for
+                self._logger_error("MAAS reports Ready during deployment")
+                raise ProvisioningError(
+                    "Provisioning failed because the machine was released "
+                    "in MAAS before the deployment completed."
+                )
+
             if status == "Deployed":
                 addresses = self.node_addresses()
                 if self.config["device_ip"] not in addresses:
